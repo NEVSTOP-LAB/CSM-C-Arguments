@@ -38,7 +38,7 @@ jobs:
           $bash = Join-Path $msys 'usr\bin\bash.exe'
           if (-not (Test-Path $bash)) {
             $tarball = Join-Path $env:RUNNER_TEMP 'msys2-base.tar.xz'
-            & curl.exe --ssl-no-revoke -fsSL --retry 3 -o $tarball 'https://repo.msys2.org/distrib/msys2-x86_64-latest.tar.xz'
+            & curl.exe --ssl-no-revoke -fsSL --retry 3 -o $tarball 'https://mirrors.tuna.tsinghua.edu.cn/msys2/distrib/msys2-x86_64-latest.tar.xz'
             if ($LASTEXITCODE -ne 0) { throw "download failed: $LASTEXITCODE" }
             New-Item -ItemType Directory -Force -Path $env:RUNNER_TOOL_CACHE | Out-Null
             $extract = Join-Path $env:RUNNER_TEMP 'msys2-extract'
@@ -49,10 +49,13 @@ jobs:
             $src = Join-Path $extract 'msys64'
             if (-not (Test-Path $src)) { $src = $extract }
             Move-Item -Path $src -Destination $msys
+            Set-Content -Path (Join-Path $msys 'etc\pacman.d\mirrorlist.mingw32') -Value 'Server = https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/mingw32/' -Encoding ascii
+            Set-Content -Path (Join-Path $msys 'etc\pacman.d\mirrorlist.mingw64') -Value 'Server = https://mirrors.tuna.tsinghua.edu.cn/msys2/mingw/mingw64/' -Encoding ascii
+            Set-Content -Path (Join-Path $msys 'etc\pacman.d\mirrorlist.msys') -Value 'Server = https://mirrors.tuna.tsinghua.edu.cn/msys2/msys/$arch' -Encoding ascii
           }
-          & $bash -lc "pacman -Sy --noconfirm --needed 2>&1 | tail -3; pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-i686-gcc 2>&1 | tail -8"
+          & $bash -lc "pacman -Sy --noconfirm --needed 2>&1 | tail -3; pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja 2>&1 | tail -8"
           if ($LASTEXITCODE -ne 0) { throw "pacman failed: $LASTEXITCODE" }
-          & $bash -lc "export PATH=/mingw64/bin:`$PATH; cmake --version | head -1; gcc --version | head -1; i686-w64-mingw32-gcc --version | head -1; ninja --version"
+          & $bash -lc "export PATH=/mingw64/bin:`$PATH; cmake --version | head -1; gcc --version | head -1; ninja --version; export PATH=/mingw32/bin:`$PATH; cmake --version | head -1; gcc --version | head -1"
       - name: Build hello x64 and x86
         shell: powershell
         run: |
