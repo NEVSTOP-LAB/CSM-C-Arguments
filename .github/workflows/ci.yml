@@ -12,12 +12,6 @@
 name: CI
 
 on:
-  push:
-    branches:
-      - "**"
-    tags-ignore:
-      - "v*"
-  pull_request:
   workflow_dispatch:
 
 permissions:
