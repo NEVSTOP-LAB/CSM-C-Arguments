@@ -1,0 +1,77 @@
+name: Probe build toolchain
+
+on:
+  push:
+    branches: [feat/initial-implementation]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install and probe CMake
+        run: |
+          set -euo pipefail
+          if ! command -v cmake >/dev/null 2>&1; then
+            curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz -o "$RUNNER_TEMP/cmake.tar.gz"
+            tar -xzf "$RUNNER_TEMP/cmake.tar.gz" -C "$RUNNER_TEMP"
+            echo "$RUNNER_TEMP/cmake-3.31.6-linux-x86_64/bin" >> "$GITHUB_PATH"
+          fi
+          export PATH="$RUNNER_TEMP/cmake-3.31.6-linux-x86_64/bin:$PATH"
+          cmake --version | head -1
+          gcc --version | head -1
+          mkdir -p "$RUNNER_TEMP/hello" && cd "$RUNNER_TEMP/hello"
+          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+  windows-x64:
+    runs-on: [self-hosted, Windows, X64]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: false
+          install: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - name: Probe and build hello
+        run: |
+          set -euo pipefail
+          cmake --version | head -1
+          gcc --version | head -1
+          rm -rf /tmp/hello && mkdir -p /tmp/hello && cd /tmp/hello
+          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+  windows-x86:
+    runs-on: [self-hosted, Windows, X64]
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW32
+          update: false
+          install: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja
+      - name: Probe and build hello
+        run: |
+          set -euo pipefail
+          cmake --version | head -1
+          gcc --version | head -1
+          rm -rf /tmp/hello && mkdir -p /tmp/hello && cd /tmp/hello
+          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
