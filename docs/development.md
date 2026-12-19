@@ -118,13 +118,12 @@ ctest --test-dir build -C Release -R test_variant --output-on-failure
 
 CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，设置
 `CTEST_OUTPUT_ON_FAILURE=1`、按分支并发取消；任意分支 push、PR 与手动 `workflow_dispatch`
-都会触发。共 5 个 job：
+都会触发。共 4 个 job：
 
 | Job | runner 标签 | 构建配置 | 测试与产物 |
 | --- | --- | --- | --- |
 | `linux-x64` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64` | `ctest --test-dir build/linux-x64 --output-on-failure`；上传 `build/linux-x64/bin/libcsm_arguments.*.so*` 为 `csm-arguments-linux-x64` |
 | `linux-x64-asan-ubsan` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
-| `linux-x64-tsan` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"`，构建目录 `build/linux-x64-tsan` | `TSAN_OPTIONS=halt_on_error=1` 下运行全部 CTest（覆盖 MassData 并发用例） |
 | `windows-x64` | `[self-hosted, Windows, X64]` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | PowerShell 下 `ctest --test-dir build/windows-x64 --output-on-failure`；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x64` |
 | `windows-x86` | `[self-hosted, Windows, X64]` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | PowerShell 下 `ctest --test-dir build/windows-x86 --output-on-failure`；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x86` |
 
@@ -142,8 +141,10 @@ CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，
 
 > [!NOTE]
 > 修改测试矩阵或工具链时以 `.github/workflows/ci.yml` 与 `.github/actions/` 为准，并同步
-> 更新本节。Linux x64 同时覆盖 Release、ASan+UBSan 与 TSan 三种构建，Windows 覆盖 x64
-> 与 x86 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。
+> 更新本节。Linux x64 覆盖 Release 与 ASan+UBSan 两种构建，Windows 覆盖 x64 与 x86
+> 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。Linux runner 未安装 `libtsan`
+> 且无 sudo 安装权限，故 CI 不含 ThreadSanitizer job；并发用例在 ASan+UBSan 与
+> Windows 构建中照常运行。
 
 ## 样本与参考实现
 

@@ -2,7 +2,6 @@
 #
 # - linux-x64：GCC Release 构建 + 全部 CTest + 上传 .so
 # - linux-x64-asan-ubsan：ASan + UBSan 调试构建
-# - linux-x64-tsan：ThreadSanitizer 调试构建（覆盖 MassData 并发用例）
 # - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest + 上传 .dll
 #
 # 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
@@ -79,30 +78,6 @@ jobs:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build/linux-x64-asan --output-on-failure
-
-  linux-x64-tsan:
-    name: Linux x64 (ThreadSanitizer)
-    runs-on: [self-hosted, linux, x64]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-linux-cmake
-
-      - name: Configure
-        run: >-
-          cmake -S . -B build/linux-x64-tsan -G "Unix Makefiles"
-          -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
-          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
-          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
-
-      - name: Build
-        run: cmake --build build/linux-x64-tsan --parallel
-
-      - name: Test
-        env:
-          TSAN_OPTIONS: halt_on_error=1
-        run: ctest --test-dir build/linux-x64-tsan --output-on-failure
 
   windows-x64:
     name: Windows x64 (MinGW)

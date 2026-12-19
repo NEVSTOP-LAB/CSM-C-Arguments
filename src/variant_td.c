@@ -1121,11 +1121,12 @@ csm_arg_status_t csm_arg__parse_record_table(const uint8_t *data, size_t size, s
         pos = next;
         for (k = 0; k < child_count; ++k) {
             if ((size_t)children[k] >= index) {
+                unsigned bad_child = (unsigned)children[k];
                 csm_arg_type_release(type);
                 free(children);
                 status = csm_arg__fail(CSM_ARG_ERROR_FORMAT,
                                        "记录 %zu 引用了未在它之前出现的子记录 %u", index,
-                                       (unsigned)children[k]);
+                                       bad_child);
                 goto done;
             }
         }
