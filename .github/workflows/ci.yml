@@ -1,0 +1,165 @@
+# 持续集成：在组织自托管 runner 上构建并测试全部平台矩阵。
+#
+# - linux-x64：GCC Release 构建 + 全部 CTest + 上传 .so
+# - linux-x64-asan-ubsan：ASan + UBSan 调试构建
+# - linux-x64-tsan：ThreadSanitizer 调试构建（MassData 并发用例）
+# - windows-x64 / windows-x86：MinGW-w64 工具链（MSYS2）Release 构建 + 全部 CTest + 上传 .dll
+#
+# 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
+# - Linux 通过 pip 安装便携 CMake（Tsinghua PyPI 镜像）
+# - Windows 通过 MSYS2 基础包 + pacman 安装 MinGW 工具链（缓存到 RUNNER_TOOL_CACHE）
+
+name: CI
+
+on:
+  push:
+    branches:
+      - "**"
+    tags-ignore:
+      - "v*"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CTEST_OUTPUT_ON_FAILURE: "1"
+
+jobs:
+  linux-x64:
+    name: Linux x64 (GCC)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-cmake
+
+      - name: Configure
+        run: cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build/linux-x64 --parallel
+
+      - name: Test
+        run: ctest --test-dir build/linux-x64 --output-on-failure
+
+      - name: Archive shared library
+        uses: actions/upload-artifact@v4
+        with:
+          name: csm-arguments-linux-x64
+          path: build/linux-x64/bin/libcsm_arguments.*.so*
+          if-no-files-found: error
+
+  linux-x64-asan-ubsan:
+    name: Linux x64 (ASan + UBSan)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-cmake
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build/linux-x64-asan -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build/linux-x64-asan --parallel
+
+      - name: Test
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+        run: ctest --test-dir build/linux-x64-asan --output-on-failure
+
+  linux-x64-tsan:
+    name: Linux x64 (ThreadSanitizer)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-cmake
+
+      - name: Configure
+        run: >-
+          cmake -S . -B build/linux-x64-tsan -G "Unix Makefiles"
+          -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
+          -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=thread"
+          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=thread"
+
+      - name: Build
+        run: cmake --build build/linux-x64-tsan --parallel
+
+      - name: Test
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: ctest --test-dir build/linux-x64-tsan --output-on-failure
+
+  windows-x64:
+    name: Windows x64 (MinGW)
+    runs-on: [self-hosted, Windows, X64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-windows-msys2
+        with:
+          packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+
+      - name: Build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(cygpath -u "$CSM_MSYS_MINGW64")/bin:$PATH"
+          cmake --version | head -1
+          gcc --version | head -1
+          cmake -S . -B build/windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build/windows-x64
+          ctest --test-dir build/windows-x64 --output-on-failure
+
+      - name: Archive shared library
+        uses: actions/upload-artifact@v4
+        with:
+          name: csm-arguments-windows-x64
+          path: |
+            build/windows-x64/bin/*.dll
+            build/windows-x64/lib/*.dll.a
+          if-no-files-found: error
+
+  windows-x86:
+    name: Windows x86 (MinGW)
+    runs-on: [self-hosted, Windows, X64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-windows-msys2
+        with:
+          packages: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja
+
+      - name: Build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PATH="$(cygpath -u "$CSM_MSYS_MINGW32")/bin:$PATH"
+          cmake --version | head -1
+          gcc --version | head -1
+          cmake -S . -B build/windows-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build/windows-x86
+          ctest --test-dir build/windows-x86 --output-on-failure
+
+      - name: Archive shared library
+        uses: actions/upload-artifact@v4
+        with:
+          name: csm-arguments-windows-x86
+          path: |
+            build/windows-x86/bin/*.dll
+            build/windows-x86/lib/*.dll.a
+          if-no-files-found: error
