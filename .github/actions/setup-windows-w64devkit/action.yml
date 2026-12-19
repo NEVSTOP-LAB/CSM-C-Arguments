@@ -13,8 +13,29 @@ runs:
         if (-not $gcc) {
           New-Item -ItemType Directory -Force -Path $root | Out-Null
           $sfx = Join-Path $env:RUNNER_TEMP 'w64devkit-x64-2.12.1.7z.exe'
-          & curl.exe --ssl-no-revoke -fL --retry 3 --max-time 600 -o $sfx 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe'
-          if ($LASTEXITCODE -ne 0) { throw "w64devkit download failed: $LASTEXITCODE" }
+          $expected = '4B83A2D99084CD47A63D7845CFCF6CB21423A2B941EF59F7B17D152D82E3333A'
+          $asset = 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe'
+          $sources = @(
+            $asset,
+            ('https://gh-proxy.com/' + $asset)
+          )
+          $downloaded = $false
+          foreach ($source in $sources) {
+            Remove-Item -Force -ErrorAction SilentlyContinue $sfx
+            & curl.exe --ssl-no-revoke -fL --retry 2 --connect-timeout 20 --max-time 300 -o $sfx $source
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "w64devkit download from $source failed: $LASTEXITCODE"
+              continue
+            }
+            $actual = (Get-FileHash -Path $sfx -Algorithm SHA256).Hash
+            if ($actual -ne $expected) {
+              Write-Host "w64devkit SHA256 mismatch from $source`: $actual"
+              continue
+            }
+            $downloaded = $true
+            break
+          }
+          if (-not $downloaded) { throw 'w64devkit download failed from all sources' }
           & $sfx -y -o"$root" | Out-Null
           if ($LASTEXITCODE -ne 0) { throw "w64devkit extract failed: $LASTEXITCODE" }
           $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe | Select-Object -First 1
