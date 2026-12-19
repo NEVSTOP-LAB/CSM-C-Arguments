@@ -6,25 +6,37 @@ on:
   workflow_dispatch:
 
 jobs:
-  net:
+  windows:
     runs-on: [self-hosted, Windows, X64]
     steps:
-      - uses: actions/checkout@v4
       - name: Probe downloads
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          "curl: $((& curl.exe --version | Select-Object -First 1))"
           foreach ($url in @(
             'https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip',
+            'https://github.com/ninja-build/ninja/releases/download/v1.12.1/ninja-win.zip',
             'https://repo.msys2.org/distrib/msys2-x86_64-latest.tar.xz',
-            'https://github.com/skeeto/w64devkit/releases',
-            'https://www.ninja-build.org/'
+            'https://pypi.org/simple/cmake/'
           )) {
             "--- $url"
-            & curl.exe -sS -I -L --max-time 40 $url 2>&1 | Select-Object -First 4
+            & curl.exe --ssl-no-revoke -sS -I -L --max-time 40 $url 2>&1 | Select-Object -First 3
             "exit=$LASTEXITCODE"
           }
-          "Local time: $(Get-Date -Format o)"
-          "Free space: $((Get-PSDrive C).Free)"
+          "git dir: $(Split-Path (Get-Command git).Source -Parent)"
+          exit 0
+
+  linux:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - name: Probe Linux tools
+        run: |
+          set +e
+          echo "sudo -n:"; sudo -n true; echo "sudo=$?"
+          for c in sudo dnf yum curl wget pip3 xz tar python3; do printf '%s\t' "$c"; command -v "$c"; done
+          echo "--- pip"; python3 -m pip --version
+          echo "--- github"; timeout 15 curl -sSI -L https://github.com -o /dev/null -w 'http=%{http_code} t=%{time_total}\n'; echo "rc=$?"
+          echo "--- pypi"; timeout 15 curl -sSI https://pypi.org/simple/cmake/ -o /dev/null -w 'http=%{http_code} t=%{time_total}\n'; echo "rc=$?"
+          echo "--- aliyun mirror"; timeout 15 curl -sSI https://mirrors.aliyun.com -o /dev/null -w 'http=%{http_code} t=%{time_total}\n'; echo "rc=$?"
+          echo "--- cmake release head"; timeout 20 curl -sSI -L https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz -o /dev/null -w 'http=%{http_code} t=%{time_total}\n'; echo "rc=$?"
           exit 0
