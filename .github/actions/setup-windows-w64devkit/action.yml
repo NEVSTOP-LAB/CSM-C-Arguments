@@ -1,0 +1,24 @@
+name: Setup Windows w64devkit
+description: Install self-contained w64devkit (gcc, cmake, ninja) into the runner tool cache.
+
+runs:
+  using: composite
+  steps:
+    - name: Install w64devkit
+      shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $root = Join-Path $env:RUNNER_TOOL_CACHE 'w64devkit-csm-arguments'
+        $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $gcc) {
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $sfx = Join-Path $env:RUNNER_TEMP 'w64devkit-x64-2.12.1.7z.exe'
+          & curl.exe --ssl-no-revoke -fL --retry 3 --max-time 600 -o $sfx 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe'
+          if ($LASTEXITCODE -ne 0) { throw "w64devkit download failed: $LASTEXITCODE" }
+          & $sfx -y -o"$root" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "w64devkit extract failed: $LASTEXITCODE" }
+          $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe | Select-Object -First 1
+        }
+        if (-not $gcc) { throw 'gcc.exe not found after w64devkit extraction' }
+        $w64 = Split-Path (Split-Path $gcc.FullName -Parent) -Parent
+        "CSM_W64DEVKIT=$w64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii

@@ -3,11 +3,11 @@
 # - linux-x64：GCC Release 构建 + 全部 CTest + 上传 .so
 # - linux-x64-asan-ubsan：ASan + UBSan 调试构建
 # - linux-x64-tsan：ThreadSanitizer 调试构建（MassData 并发用例）
-# - windows-x64 / windows-x86：MinGW-w64 工具链（MSYS2）Release 构建 + 全部 CTest + 上传 .dll
+# - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest + 上传 .dll
 #
 # 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
 # - Linux 通过 pip 安装便携 CMake（Tsinghua PyPI 镜像）
-# - Windows 通过 MSYS2 基础包 + pacman 安装 MinGW 工具链（缓存到 RUNNER_TOOL_CACHE）
+# - Windows 通过 w64devkit 自解压包获得 gcc/cmake/ninja（缓存到 RUNNER_TOOL_CACHE）
 
 name: CI
 
@@ -104,15 +104,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/setup-windows-msys2
-        with:
-          packages: mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja
+      - uses: ./.github/actions/setup-windows-w64devkit
 
       - name: Build and test
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$(cygpath -u "$CSM_MSYS_MINGW64")/bin:$PATH"
+          export PATH="$(cygpath -u "$CSM_W64DEVKIT")/bin:$PATH"
           cmake --version | head -1
           gcc --version | head -1
           cmake -S . -B build/windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
@@ -134,18 +132,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/setup-windows-msys2
-        with:
-          packages: mingw-w64-i686-gcc mingw-w64-i686-cmake mingw-w64-i686-ninja
+      - uses: ./.github/actions/setup-windows-w64devkit
 
       - name: Build and test
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$(cygpath -u "$CSM_MSYS_MINGW32")/bin:$PATH"
+          export PATH="$(cygpath -u "$CSM_W64DEVKIT")/bin:$PATH"
           cmake --version | head -1
           gcc --version | head -1
-          cmake -S . -B build/windows-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake -S . -B build/windows-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DBUILD_TESTING=ON
           cmake --build build/windows-x86
           ctest --test-dir build/windows-x86 --output-on-failure
 

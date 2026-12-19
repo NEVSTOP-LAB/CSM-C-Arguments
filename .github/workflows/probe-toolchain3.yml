@@ -6,92 +6,17 @@ on:
   workflow_dispatch:
 
 jobs:
-  linux:
-    runs-on: [self-hosted, linux, x64]
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install CMake via pip mirror
-        run: |
-          set -euo pipefail
-          if ! command -v cmake >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/cmake" ]; then
-            python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "pip==21.3.1"
-            python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "cmake==3.25.2"
-          fi
-          export PATH="$HOME/.local/bin:$PATH"
-          cmake --version | head -1
-          mkdir -p "$RUNNER_TEMP/hello" && cd "$RUNNER_TEMP/hello"
-          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
-          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
-          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
-          ctest --test-dir build --output-on-failure
-
   windows:
     runs-on: [self-hosted, Windows, X64]
     steps:
       - uses: actions/checkout@v4
-      - name: Install w64devkit and CMake
-        shell: powershell
+      - uses: ./.github/actions/setup-windows-w64devkit
+      - name: Check toolchain
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          $tools = Join-Path $env:RUNNER_TOOL_CACHE 'w64devkit-cmake-csm'
-          $w64 = Join-Path $tools 'w64devkit'
-          $cmakeRoot = Join-Path $tools 'cmake'
-          $cmakeExe = Join-Path $cmakeRoot 'cmake\data\bin\cmake.exe'
-          New-Item -ItemType Directory -Force -Path $tools | Out-Null
-          if (-not (Test-Path (Join-Path $w64 'bin\gcc.exe'))) {
-            $sfx = Join-Path $env:RUNNER_TEMP 'w64devkit-x64.exe'
-            if (-not (Test-Path $sfx)) {
-              & curl.exe --ssl-no-revoke -fL --retry 3 --max-time 600 -o $sfx 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe'
-              if ($LASTEXITCODE -ne 0) { throw "w64devkit download failed: $LASTEXITCODE" }
-            }
-            New-Item -ItemType Directory -Force -Path $w64 | Out-Null
-            Push-Location $w64
-            try { & $sfx -y | Out-Null; if ($LASTEXITCODE -ne 0) { throw "w64devkit extract failed: $LASTEXITCODE" } } finally { Pop-Location }
-            $candidate = Get-ChildItem $w64 -Recurse -Filter gcc.exe | Select-Object -First 1
-            if (-not $candidate) { throw "gcc.exe not found after extraction: $(Get-ChildItem $w64 | Select-Object -ExpandProperty Name)" }
-            $w64 = Split-Path (Split-Path $candidate.FullName -Parent) -Parent
-            "CSM_W64DEVKIT=$w64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
-          }
-          if (-not (Test-Path $cmakeExe)) {
-            $html = (Invoke-WebRequest -Uri 'https://pypi.tuna.tsinghua.edu.cn/simple/cmake/' -UseBasicParsing -TimeoutSec 60).Content
-            $match = [regex]::Match($html, 'href="([^"]*cmake-3\.25\.2-py2\.py3-none-win_amd64\.whl[^"]*)"')
-            if (-not $match.Success) { throw 'cmake wheel link not found' }
-            $url = $match.Groups[1].Value
-            if ($url -notmatch '^https?://') { $url = ([System.Uri]::new([System.Uri]'https://pypi.tuna.tsinghua.edu.cn/simple/cmake/', $url)).AbsoluteUri }
-            $wheel = Join-Path $env:RUNNER_TEMP 'cmake.whl'
-            & curl.exe --ssl-no-revoke -fL --retry 3 --max-time 600 -o $wheel $url
-            if ($LASTEXITCODE -ne 0) { throw "cmake wheel download failed: $LASTEXITCODE" }
-            New-Item -ItemType Directory -Force -Path $cmakeRoot | Out-Null
-            Expand-Archive -Path $wheel -DestinationPath $cmakeRoot -Force
-          }
-          if (-not (Test-Path $cmakeExe)) { $cmakeExe = (Get-ChildItem $cmakeRoot -Recurse -Filter cmake.exe | Select-Object -First 1).FullName }
-          "CSM_CMAKE_BIN=$(Split-Path $cmakeExe -Parent)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
-          "CSM_W64DEVKIT=$((Get-ChildItem $tools -Recurse -Filter gcc.exe | Select-Object -First 1).Directory.Parent.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
-      - name: Build hello x64 and x86
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:CSM_CMAKE_BIN;$env:PATH"
-          gcc --version | Select-Object -First 1
-          cmake --version | Select-Object -First 1
-          $work = Join-Path $env:RUNNER_TEMP 'hello-win'
-          New-Item -ItemType Directory -Force -Path $work | Out-Null
-          $cmakeLines = @(
-            'cmake_minimum_required(VERSION 3.16)',
-            'project(hello C)',
-            'enable_testing()',
-            'add_executable(hello main.c)',
-            'add_test(NAME hello COMMAND hello)'
-          )
-          Set-Content -Path (Join-Path $work 'CMakeLists.txt') -Value $cmakeLines -Encoding ascii
-          Set-Content -Path (Join-Path $work 'main.c') -Value @('#include <stdio.h>', 'int main(void){puts("hello");return 0;}') -Encoding ascii
-          Push-Location $work
-          try {
-            cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
-            if ($LASTEXITCODE -ne 0) { throw "configure failed" }
-            cmake --build build
-            if ($LASTEXITCODE -ne 0) { throw "build failed" }
-            ctest --test-dir build --output-on-failure
-            if ($LASTEXITCODE -ne 0) { throw "test failed" }
-          } finally { Pop-Location }
+          set -euo pipefail
+          export PATH="$(cygpath -u "$CSM_W64DEVKIT")/bin:$PATH"
+          cmake --version | head -1
+          gcc --version | head -1
+          i686-w64-mingw32-gcc --version | head -1
+          ninja --version
