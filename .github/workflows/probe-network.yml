@@ -1,0 +1,30 @@
+name: Probe network and tools
+
+on:
+  push:
+    branches: [feat/initial-implementation]
+  workflow_dispatch:
+
+jobs:
+  net:
+    runs-on: [self-hosted, Windows, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe downloads
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          "curl: $((& curl.exe --version | Select-Object -First 1))"
+          foreach ($url in @(
+            'https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-windows-x86_64.zip',
+            'https://repo.msys2.org/distrib/msys2-x86_64-latest.tar.xz',
+            'https://github.com/skeeto/w64devkit/releases',
+            'https://www.ninja-build.org/'
+          )) {
+            "--- $url"
+            & curl.exe -sS -I -L --max-time 40 $url 2>&1 | Select-Object -First 4
+            "exit=$LASTEXITCODE"
+          }
+          "Local time: $(Get-Date -Format o)"
+          "Free space: $((Get-PSDrive C).Free)"
+          exit 0
