@@ -1,6 +1,8 @@
 name: Probe self-hosted runners
 
 on:
+  push:
+    branches: [feat/initial-implementation]
   workflow_dispatch:
 
 jobs:
@@ -43,3 +45,4 @@ jobs:
       - name: Check runner labels
         shell: pwsh
         run: Get-Content "$env:RUNNER_TEMP\..\.runner" -ErrorAction SilentlyContinue
+
