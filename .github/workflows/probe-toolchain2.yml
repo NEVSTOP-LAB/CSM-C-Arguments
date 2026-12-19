@@ -1,0 +1,77 @@
+name: Probe build toolchain 2
+
+on:
+  push:
+    branches: [feat/initial-implementation]
+  workflow_dispatch:
+
+jobs:
+  linux:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake via pip
+        run: |
+          set -euo pipefail
+          if ! command -v cmake >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/cmake" ]; then
+            python3 -m pip install --user --disable-pip-version-check "cmake==3.25.2"
+          fi
+          export PATH="$HOME/.local/bin:$PATH"
+          cmake --version | head -1
+          mkdir -p "$RUNNER_TEMP/hello" && cd "$RUNNER_TEMP/hello"
+          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+          cmake -S . -B build -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+  windows:
+    runs-on: [self-hosted, Windows, X64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install MSYS2 and toolchain
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msys = Join-Path $env:RUNNER_TOOL_CACHE 'msys64-csm-arguments'
+          $bash = Join-Path $msys 'usr\bin\bash.exe'
+          if (-not (Test-Path $bash)) {
+            $tarball = Join-Path $env:RUNNER_TEMP 'msys2-base.tar.xz'
+            & curl.exe --ssl-no-revoke -fsSL --retry 3 -o $tarball 'https://repo.msys2.org/distrib/msys2-x86_64-latest.tar.xz'
+            if ($LASTEXITCODE -ne 0) { throw "download failed: $LASTEXITCODE" }
+            New-Item -ItemType Directory -Force -Path $env:RUNNER_TOOL_CACHE | Out-Null
+            $extract = Join-Path $env:RUNNER_TEMP 'msys2-extract'
+            if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
+            New-Item -ItemType Directory -Force -Path $extract | Out-Null
+            & tar.exe -xJf $tarball -C $extract
+            if ($LASTEXITCODE -ne 0) { throw "extract failed: $LASTEXITCODE" }
+            $src = Join-Path $extract 'msys64'
+            if (-not (Test-Path $src)) { $src = $extract }
+            Move-Item -Path $src -Destination $msys
+          }
+          & $bash -lc "pacman -Sy --noconfirm --needed 2>&1 | tail -3; pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-i686-gcc 2>&1 | tail -8"
+          if ($LASTEXITCODE -ne 0) { throw "pacman failed: $LASTEXITCODE" }
+          & $bash -lc "export PATH=/mingw64/bin:`$PATH; cmake --version | head -1; gcc --version | head -1; i686-w64-mingw32-gcc --version | head -1; ninja --version"
+      - name: Build hello x64 and x86
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $msys = Join-Path $env:RUNNER_TOOL_CACHE 'msys64-csm-arguments'
+          $bash = Join-Path $msys 'usr\bin\bash.exe'
+          $script = @'
+set -e
+rm -rf /tmp/hello && mkdir -p /tmp/hello && cd /tmp/hello
+printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+export PATH=/mingw64/bin:$PATH
+cmake -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build-x64
+ctest --test-dir build-x64 --output-on-failure
+cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
+cmake --build build-x86
+ctest --test-dir build-x86 --output-on-failure
+'@
+          $file = Join-Path $env:RUNNER_TEMP 'hello.sh'
+          [IO.File]::WriteAllText($file, $script, (New-Object Text.UTF8Encoding($false)))
+          & $bash -lc "bash '$($file -replace '\\','/')'"
+          if ($LASTEXITCODE -ne 0) { throw "hello build failed: $LASTEXITCODE" }
