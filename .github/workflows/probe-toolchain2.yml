@@ -71,7 +71,8 @@ jobs:
           cmake -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-x64
           ctest --test-dir build-x64 --output-on-failure
-          cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
+          export PATH=/mingw32/bin:$PATH
+          cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build-x86
           ctest --test-dir build-x86 --output-on-failure
           '@
