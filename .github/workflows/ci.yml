@@ -2,16 +2,22 @@
 #
 # - linux-x64：GCC Release 构建 + 全部 CTest + 上传 .so
 # - linux-x64-asan-ubsan：ASan + UBSan 调试构建
-# - linux-x64-tsan：ThreadSanitizer 调试构建（MassData 并发用例）
+# - linux-x64-tsan：ThreadSanitizer 调试构建（覆盖 MassData 并发用例）
 # - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest + 上传 .dll
 #
 # 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
-# - Linux 通过 pip 安装便携 CMake（Tsinghua PyPI 镜像）
+# - Linux 通过 pip（Tsinghua PyPI 镜像）安装便携 CMake
 # - Windows 通过 w64devkit 自解压包获得 gcc/cmake/ninja（缓存到 RUNNER_TOOL_CACHE）
 
 name: CI
 
 on:
+  push:
+    branches:
+      - "**"
+    tags-ignore:
+      - "v*"
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -107,15 +113,18 @@ jobs:
       - uses: ./.github/actions/setup-windows-w64devkit
 
       - name: Build and test
-        shell: bash
+        shell: powershell
         run: |
-          set -euo pipefail
-          export PATH="$(cygpath -u "$CSM_W64DEVKIT")/bin:$PATH"
-          cmake --version | head -1
-          gcc --version | head -1
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
+          cmake --version | Select-Object -First 1
+          gcc --version | Select-Object -First 1
           cmake -S . -B build/windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
           cmake --build build/windows-x64
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
           ctest --test-dir build/windows-x64 --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
 
       - name: Archive shared library
         uses: actions/upload-artifact@v4
@@ -135,15 +144,18 @@ jobs:
       - uses: ./.github/actions/setup-windows-w64devkit
 
       - name: Build and test
-        shell: bash
+        shell: powershell
         run: |
-          set -euo pipefail
-          export PATH="$(cygpath -u "$CSM_W64DEVKIT")/bin:$PATH"
-          cmake --version | head -1
-          gcc --version | head -1
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
+          cmake --version | Select-Object -First 1
+          i686-w64-mingw32-gcc --version | Select-Object -First 1
           cmake -S . -B build/windows-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
           cmake --build build/windows-x86
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
           ctest --test-dir build/windows-x86 --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
 
       - name: Archive shared library
         uses: actions/upload-artifact@v4
