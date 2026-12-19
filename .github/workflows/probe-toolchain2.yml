@@ -59,19 +59,19 @@ jobs:
           $msys = Join-Path $env:RUNNER_TOOL_CACHE 'msys64-csm-arguments'
           $bash = Join-Path $msys 'usr\bin\bash.exe'
           $script = @'
-set -e
-rm -rf /tmp/hello && mkdir -p /tmp/hello && cd /tmp/hello
-printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
-printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
-export PATH=/mingw64/bin:$PATH
-cmake -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build-x64
-ctest --test-dir build-x64 --output-on-failure
-cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
-cmake --build build-x86
-ctest --test-dir build-x86 --output-on-failure
-'@
-          $file = Join-Path $env:RUNNER_TEMP 'hello.sh'
+          set -e
+          rm -rf /tmp/hello && mkdir -p /tmp/hello && cd /tmp/hello
+          printf 'cmake_minimum_required(VERSION 3.16)\nproject(hello C)\nenable_testing()\nadd_executable(hello main.c)\nadd_test(NAME hello COMMAND hello)\n' > CMakeLists.txt
+          printf '#include <stdio.h>\nint main(void){puts("hello");return 0;}\n' > main.c
+          export PATH=/mingw64/bin:$PATH
+          cmake -S . -B build-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-x64
+          ctest --test-dir build-x64 --output-on-failure
+          cmake -S . -B build-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc
+          cmake --build build-x86
+          ctest --test-dir build-x86 --output-on-failure
+          '@
+          $file = Join-Path $msys 'tmp\hello.sh'
           [IO.File]::WriteAllText($file, $script, (New-Object Text.UTF8Encoding($false)))
-          & $bash -lc "bash '$($file -replace '\\','/')'"
+          & $bash -lc "bash /tmp/hello.sh"
           if ($LASTEXITCODE -ne 0) { throw "hello build failed: $LASTEXITCODE" }
