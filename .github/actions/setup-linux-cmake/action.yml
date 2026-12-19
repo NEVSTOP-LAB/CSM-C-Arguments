@@ -1,0 +1,20 @@
+name: Setup Linux CMake
+description: Ensure CMake is available on the self-hosted Linux runner.
+
+runs:
+  using: composite
+  steps:
+    - name: Ensure CMake via pip
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v cmake >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/cmake" ]; then
+          # Python 3.6 on the runner needs a newer pip to accept manylinux wheels.
+          # The runner sits in China; use the Tsinghua PyPI mirror for speed.
+          python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "pip==21.3.1"
+          python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "cmake==3.25.2"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/bin:$PATH"
+        cmake --version | head -1
+        gcc --version | head -1
