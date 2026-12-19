@@ -77,15 +77,15 @@ jobs:
           cmake --version | Select-Object -First 1
           $work = Join-Path $env:RUNNER_TEMP 'hello-win'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
-          Set-Content -Path (Join-Path $work 'CMakeLists.txt') -Value @'
-cmake_minimum_required(VERSION 3.16)
-project(hello C)
-enable_testing()
-add_executable(hello main.c)
-add_test(NAME hello COMMAND hello)
-'@ -Encoding ascii
-          Set-Content -Path (Join-Path $work 'main.c') -Value '#include <stdio.h>
-int main(void){puts("hello");return 0;}' -Encoding ascii
+          $cmakeLines = @(
+            'cmake_minimum_required(VERSION 3.16)',
+            'project(hello C)',
+            'enable_testing()',
+            'add_executable(hello main.c)',
+            'add_test(NAME hello COMMAND hello)'
+          )
+          Set-Content -Path (Join-Path $work 'CMakeLists.txt') -Value $cmakeLines -Encoding ascii
+          Set-Content -Path (Join-Path $work 'main.c') -Value @('#include <stdio.h>', 'int main(void){puts("hello");return 0;}') -Encoding ascii
           Push-Location $work
           try {
             cmake -S . -B build -G "MinGW Makefiles" -DCMAKE_BUILD_TYPE=Release
