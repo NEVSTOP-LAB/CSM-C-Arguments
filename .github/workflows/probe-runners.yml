@@ -26,7 +26,7 @@ jobs:
     runs-on: [self-hosted, Windows, X64]
     steps:
       - name: Probe Windows runner
-        shell: pwsh
+        shell: powershell
         run: |
           $PSVersionTable.PSVersion.ToString()
           foreach ($c in 'cmake','ninja','cl','gcc','clang','python','dotnet','git') {
@@ -43,6 +43,7 @@ jobs:
           Get-PSDrive C | Select-Object Used,Free
           echo "RUNNER_OS=$env:RUNNER_OS ARCH=$env:PROCESSOR_ARCHITECTURE"
       - name: Check runner labels
-        shell: pwsh
+        shell: powershell
         run: Get-Content "$env:RUNNER_TEMP\..\.runner" -ErrorAction SilentlyContinue
+
 
