@@ -44,6 +44,7 @@ jobs:
             $extract = Join-Path $env:RUNNER_TEMP 'msys2-extract'
             if (Test-Path $extract) { Remove-Item -Recurse -Force $extract }
             New-Item -ItemType Directory -Force -Path $extract | Out-Null
+            $env:PATH = "C:\Program Files\Git\mingw64\bin;$env:PATH"
             & tar.exe -xJf $tarball -C $extract
             if ($LASTEXITCODE -ne 0) { throw "extract failed: $LASTEXITCODE" }
             $src = Join-Path $extract 'msys64'
