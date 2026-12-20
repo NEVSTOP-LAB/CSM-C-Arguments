@@ -11,24 +11,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-linux-cmake
-      - name: Install Zig and build with glibc 2.17 target
+        with:
+          install-zig: 'true'
+      - name: Configure with Zig glibc 2.17 target
         run: |
           set -euo pipefail
-          python3 -m pip --version
-          if ! python3 -c "import ziglang" >/dev/null 2>&1; then
-            python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "ziglang==0.13.0"
-          fi
-          ZIG="$(python3 -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
-          chmod +x "$ZIG"
-          "$ZIG" version
-          export PATH="$HOME/.local/bin:$PATH"
-          printf '%s\n' '#!/usr/bin/env bash' "exec \"$ZIG\" cc -target x86_64-linux-gnu.2.17 \"\$@\"" > "$RUNNER_TEMP/zigcc"
-          chmod +x "$RUNNER_TEMP/zigcc"
+          chmod +x scripts/zig-cc.sh
+          timeout 120 cmake -S . -B build/probe-zig -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
+          grep -E 'CMAKE_C_COMPILER_ID|CMAKE_C_COMPILER_VERSION' build/probe-zig/CMakeFiles/*/CMakeCCompiler.cmake | head -5 || true
+      - name: Build
+        run: timeout 180 cmake --build build/probe-zig --parallel
+      - name: Test (except MassData)
+        run: timeout 60 ctest --test-dir build/probe-zig --output-on-failure -E test_mass_data
+      - name: Test MassData
+        run: |
+          set -euo pipefail
           export CSM_MASSDATA_RUNTIME_DIR="$RUNNER_TEMP/csm-massdata-runtime"
           mkdir -p "$CSM_MASSDATA_RUNTIME_DIR"
-          cmake -S . -B build/probe-zig -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$RUNNER_TEMP/zigcc"
-          cmake --build build/probe-zig --parallel
-          ctest --test-dir build/probe-zig --output-on-failure
+          timeout 60 ctest --test-dir build/probe-zig -R test_mass_data --output-on-failure
+      - name: Check glibc baseline and dependencies
+        run: |
+          set -euo pipefail
           readelf -d build/probe-zig/bin/libcsm_arguments.x64.so | grep NEEDED || true
           readelf --version-info build/probe-zig/bin/libcsm_arguments.x64.so | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV
-          grep -E 'CMAKE_C_COMPILER_ID|CMAKE_C_COMPILER_VERSION' build/probe-zig/CMakeFiles/*/CMakeCCompiler.cmake | head -5 || true
+          bash scripts/check_linux_glibc.sh 2.17 build/probe-zig/bin/libcsm_arguments.x64.so

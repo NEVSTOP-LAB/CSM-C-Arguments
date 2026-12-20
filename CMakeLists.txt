@@ -62,7 +62,10 @@ if(NOT WIN32)
   target_link_options(csm_arguments PRIVATE -Wl,-z,nodelete)
   set_target_properties(csm_arguments PROPERTIES C_VISIBILITY_PRESET hidden)
 elseif(MINGW)
-  target_link_options(csm_arguments PRIVATE -static-libgcc)
+  target_link_options(csm_arguments PRIVATE
+    -static-libgcc
+    -Wl,--major-subsystem-version,6,--minor-subsystem-version,0
+    -Wl,--major-os-version,6,--minor-os-version,0)
 endif()
 if(MSVC)
   target_compile_options(csm_arguments PRIVATE /W4)
