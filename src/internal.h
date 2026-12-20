@@ -44,6 +44,10 @@ csm_arg_status_t csm_arg__bytes_out(csm_arg_bytes_t *out, const void *data, size
 csm_arg_status_t csm_arg__fail(csm_arg_status_t status, const char *format, ...);
 void csm_arg__set_message(const char *format, ...);
 
+/* Atomic reference-count operations for immutable types and values. */
+uint32_t csm_arg__refcount_inc(uint32_t *counter);
+uint32_t csm_arg__refcount_dec(uint32_t *counter);
+
 int csm_arg__ascii_lower(int ch);
 int csm_arg__ascii_is_space(int ch);
 csm_arg_str_view_t csm_arg__trim(csm_arg_str_view_t text);

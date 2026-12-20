@@ -35,7 +35,7 @@ struct csm_arg_type {
     size_t field_count;
     csm_arg_str_t *items;
     size_t item_count;
-    size_t refcount;
+    uint32_t refcount;
 };
 
 typedef struct csm_arg_int_storage {
@@ -64,7 +64,7 @@ typedef struct csm_arg_cluster_storage {
 
 struct csm_arg_value {
     csm_arg_value_kind_t kind;
-    size_t refcount;
+    uint32_t refcount;
     union {
         int boolean;
         csm_arg_int_storage_t integer;

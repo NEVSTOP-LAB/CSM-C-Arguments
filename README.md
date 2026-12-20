@@ -313,7 +313,8 @@ variant 编解码入口，见 [`docs/c-api.md`](docs/c-api.md)。
 - **错误处理没有异常**：C 接口统一返回 `csm_arg_status_t`。所有数据与格式错误返回
   `CSM_ARG_ERROR_FORMAT`（对应 Python 的 `ArgumentFormatError`），空指针等调用错误返回
   `CSM_ARG_ERROR_INVALID_ARGUMENT`，分配失败返回 `CSM_ARG_ERROR_NO_MEMORY`，MassData
-  共享核心故障返回 `CSM_ARG_ERROR_CORE`；错误详情从 `csm_arg_last_error()` 读取。
+  共享核心故障返回 `CSM_ARG_ERROR_FORMAT` 并在消息中注明核心状态；错误详情从
+  `csm_arg_last_error()` 读取。
 - **长度限定字节串**：输入是以 `csm_arg_str_view_t` / `csm_arg_bytes_view_t` 表示的
   指针加长度视图，不做 NUL 结尾假设，也可包含内嵌 NUL；输出是调用方拥有的
   `csm_arg_str_t` / `csm_arg_bytes_t`（内容额外以 NUL 结尾但不计入 `len`），用
@@ -347,6 +348,16 @@ ERRSTR 不报错规则、HEXSTR 完整 blob、API String 各类型文本语法�
 缓存语义）见 [`docs/argument-encoding.md`](docs/argument-encoding.md)、
 [`docs/variant-binary-format.md`](docs/variant-binary-format.md) 与
 [`docs/c-api.md`](docs/c-api.md)。
+
+## 线程安全
+
+- 库内没有可变的进程级全局状态；`csm_arg_last_error()` 使用线程局部缓冲区，每个线程只读写自己的消息。
+- 类型对象不可变、值对象在构建完成后只读；两者的引用计数为原子操作，可跨线程共享并并发
+  `csm_arg_type_retain()` / `csm_arg_type_release()` 与 `csm_arg_value_retain()` /
+  `csm_arg_value_release()`。
+- `csm_arg_value_array_append()` 与 `csm_arg_value_cluster_append()` 修改集合本身；同一对象上的追加须单线程或由调用方加锁。
+- MassData 共享核心自带进程内与跨进程锁；API String 的本地时间转换依赖 CRT 时区状态，修改 `TZ` 后按平台调用 `_tzset()` 或 `tzset()`，不要在其他线程转换本地时间时并发修改 `TZ`。
+- 完整契约见 [`docs/c-api.md`](docs/c-api.md)；`tests/test_thread_safety.c` 覆盖错误消息隔离、共享对象引用计数与并发编解码。
 
 ## 兼容性
 

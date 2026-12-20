@@ -39,6 +39,10 @@ typedef enum csm_arg_status {
 } csm_arg_status_t;
 
 CSM_ARGUMENTS_API const char *csm_arg_status_name(csm_arg_status_t status);
+
+/* Returns the calling thread's most recent failure message. The returned
+ * pointer is owned by the library and remains valid until the next failure
+ * message is written on the same thread. */
 CSM_ARGUMENTS_API const char *csm_arg_last_error(void);
 
 /* Length-delimited byte strings. Inputs are views; outputs are owned and
