@@ -355,7 +355,7 @@ CI 上传的共享库按较低的系统基线构建，并在构建阶段自动�
 
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
 | --- | --- | --- | --- |
-| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libc.so.6`、`libm.so.6`、`libpthread.so.0`（均为系统库） |
+| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`（均为系统库） |
 | Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | `KERNEL32.dll`、`msvcrt.dll`（系统自带；不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`） |
 
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标

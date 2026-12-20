@@ -155,8 +155,9 @@ CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，
 目标基线：
 
 - **Linux x64**：`libcsm_arguments.x64.so` 只要求 glibc 2.17 及以下符号版本，`NEEDED`
-  仅 `libc.so.6`、`libm.so.6`、`libpthread.so.0`（均为系统库），覆盖 RHEL 7+、Debian 8+、
-  Ubuntu 13.10+（含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3）。
+  仅 `libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`
+  （均为系统库；Zig 产物会显式声明加载器，加载器也提供 `__tls_get_addr`），覆盖 RHEL 7+、
+  Debian 8+、Ubuntu 13.10+（含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3）。
 - **Windows x64/x86**：`libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll` 的 PE 子系统
   与 OS 版本为 6.00（Windows Vista+），导入表仅 `KERNEL32.dll`、`msvcrt.dll`（系统自带），
   静态链接 libgcc，不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`。

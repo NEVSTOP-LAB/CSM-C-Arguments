@@ -2,8 +2,9 @@
 set -euo pipefail
 
 # Shared libraries loaded from third-party processes must only depend on the
-# base system libraries, not extra runtime libraries.
-allowed="libc.so.6 libm.so.6 libpthread.so.0"
+# base system libraries, not extra runtime libraries. ld-linux-x86-64.so.2 is
+# the glibc dynamic loader and also provides __tls_get_addr.
+allowed="libc.so.6 libm.so.6 libpthread.so.0 ld-linux-x86-64.so.2"
 status=0
 
 if [ "$#" -lt 1 ]; then
