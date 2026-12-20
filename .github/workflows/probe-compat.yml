@@ -8,8 +8,6 @@ on:
 jobs:
   zig-glibc217:
     runs-on: [self-hosted, linux, x64]
-    env:
-      CSM_MASSDATA_RUNTIME_DIR: ${{ runner.temp }}/csm-massdata-runtime
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-linux-cmake
@@ -23,20 +21,14 @@ jobs:
           ZIG="$(python3 -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
           chmod +x "$ZIG"
           "$ZIG" version
-          mkdir -p "$RUNNER_TEMP/zigwrap"
-          cat > "$RUNNER_TEMP/zigwrap/zigcc" <<EOF
-          #!/usr/bin/env bash
-          exec "$ZIG" cc -target x86_64-linux-gnu.2.17 "\$@"
-          EOF
-          chmod +x "$RUNNER_TEMP/zigwrap/zigcc"
           export PATH="$HOME/.local/bin:$PATH"
-          cmake -S . -B build/probe-zig -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$RUNNER_TEMP/zigwrap/zigcc"
-          cmake --build build/probe-zig --parallel
+          printf '%s\n' '#!/usr/bin/env bash' "exec \"$ZIG\" cc -target x86_64-linux-gnu.2.17 \"\$@\"" > "$RUNNER_TEMP/zigcc"
+          chmod +x "$RUNNER_TEMP/zigcc"
+          export CSM_MASSDATA_RUNTIME_DIR="$RUNNER_TEMP/csm-massdata-runtime"
           mkdir -p "$CSM_MASSDATA_RUNTIME_DIR"
+          cmake -S . -B build/probe-zig -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$RUNNER_TEMP/zigcc"
+          cmake --build build/probe-zig --parallel
           ctest --test-dir build/probe-zig --output-on-failure
-          echo "--- NEEDED"
           readelf -d build/probe-zig/bin/libcsm_arguments.x64.so | grep NEEDED || true
-          echo "--- GLIBC versions"
           readelf --version-info build/probe-zig/bin/libcsm_arguments.x64.so | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV
-          echo "--- compiler id"
           grep -E 'CMAKE_C_COMPILER_ID|CMAKE_C_COMPILER_VERSION' build/probe-zig/CMakeFiles/*/CMakeCCompiler.cmake | head -5 || true
