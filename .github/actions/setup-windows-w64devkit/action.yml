@@ -1,0 +1,45 @@
+name: Setup Windows w64devkit
+description: Install self-contained w64devkit (gcc, cmake, ninja) into the runner tool cache.
+
+runs:
+  using: composite
+  steps:
+    - name: Install w64devkit
+      shell: powershell
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $root = Join-Path $env:RUNNER_TOOL_CACHE 'w64devkit-csm-arguments'
+        $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $gcc) {
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          $sfx = Join-Path $env:RUNNER_TEMP 'w64devkit-x64-2.12.1.7z.exe'
+          $expected = '4B83A2D99084CD47A63D7845CFCF6CB21423A2B941EF59F7B17D152D82E3333A'
+          $asset = 'https://github.com/skeeto/w64devkit/releases/download/v2.12.1/w64devkit-x64-2.12.1.7z.exe'
+          $sources = @(
+            $asset,
+            ('https://gh-proxy.com/' + $asset)
+          )
+          $downloaded = $false
+          foreach ($source in $sources) {
+            Remove-Item -Force -ErrorAction SilentlyContinue $sfx
+            & curl.exe --ssl-no-revoke -fL --retry 2 --connect-timeout 20 --max-time 300 -o $sfx $source
+            if ($LASTEXITCODE -ne 0) {
+              Write-Host "w64devkit download from $source failed: $LASTEXITCODE"
+              continue
+            }
+            $actual = (Get-FileHash -Path $sfx -Algorithm SHA256).Hash
+            if ($actual -ne $expected) {
+              Write-Host "w64devkit SHA256 mismatch from $source`: $actual"
+              continue
+            }
+            $downloaded = $true
+            break
+          }
+          if (-not $downloaded) { throw 'w64devkit download failed from all sources' }
+          & $sfx -y -o"$root" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "w64devkit extract failed: $LASTEXITCODE" }
+          $gcc = Get-ChildItem $root -Recurse -Filter gcc.exe | Select-Object -First 1
+        }
+        if (-not $gcc) { throw 'gcc.exe not found after w64devkit extraction' }
+        $w64 = Split-Path (Split-Path $gcc.FullName -Parent) -Parent
+        "CSM_W64DEVKIT=$w64" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
