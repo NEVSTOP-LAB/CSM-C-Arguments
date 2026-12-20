@@ -22,6 +22,7 @@
 | `tests/samples/` | 由 Python 参考仓库导出的 LabVIEW 实测样本 C 头文件（生成物） |
 | `tools/export_labview_samples.py` | 从参考仓库导出样本头文件 |
 | `tools/update_massdata_core.py` | 更新 vendored `csm_massdata` 核心 |
+| `scripts/` | `zig-cc.sh`（glibc 2.17 目标编译包装）、`check_linux_glibc.sh`、`check_linux_runtime_deps.sh`、`check_windows_runtime_deps.ps1` |
 | `docs/` | 编码格式、variant 格式、C 接口、开发与 LabVIEW 验证文档 |
 | `.github/workflows/` | 自托管 runner 上的 CI 工作流 |
 | `CMakeLists.txt` | 顶层构建定义（CMake 3.16+、C11） |
@@ -43,7 +44,8 @@
 - 非 MSVC：库目标附加 `-Wall -Wextra -Wpedantic`，测试目标附加 `-Wall -Wextra`。
 - Linux/Unix 非 Windows 平台链接 `m` 并添加 `-Wl,-z,nodelete`，库使用隐藏默认可见性
   （`C_VISIBILITY_PRESET hidden`），通过 `CSM_ARGUMENTS_API` 导出公共符号；MinGW 添加
-  `-static-libgcc`。
+  `-static-libgcc`，并把 PE 子系统与 OS 版本设为 6.00（Windows Vista 基线）、Windows
+  目标的 `_WIN32_WINNT`/`WINVER` 设为 `0x0600`。
 - 动态库输出名为 `csm_arguments.<架构标签>`，架构标签按目标位宽与处理器确定：32 位为
   `x86`，64 位 ARM 为 `arm64`，其余 64 位为 `x64`。Windows 生成 `csm_arguments.x64.dll`
   等，Linux 生成 `libcsm_arguments.x64.so` 等。
@@ -118,21 +120,23 @@ ctest --test-dir build -C Release -R test_variant --output-on-failure
 
 CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，设置
 `CTEST_OUTPUT_ON_FAILURE=1`、按分支并发取消；任意分支 push、PR 与手动 `workflow_dispatch`
-都会触发。共 4 个 job：
+都会触发。共 5 个 job：
 
-| Job | runner 标签 | 构建配置 | 测试与产物 |
+| Job | runner 标签 | 构建配置 | 测试、检查与产物 |
 | --- | --- | --- | --- |
-| `linux-x64` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64` | `ctest --test-dir build/linux-x64 --output-on-failure`；上传 `build/linux-x64/bin/libcsm_arguments.*.so*` 为 `csm-arguments-linux-x64` |
+| `linux-x64` | `[self-hosted, linux, x64]` | Zig 自带 clang 以 `x86_64-linux-gnu.2.17` 为目标（`scripts/zig-cc.sh`），Unix Makefiles，`Release`，构建目录 `build/linux-x64` | 全部 CTest；`scripts/check_linux_glibc.sh 2.17` 检查 `GLIBC_*` 符号上限；`scripts/check_linux_runtime_deps.sh` 限制 `NEEDED` 为系统库；上传 `build/linux-x64/bin/libcsm_arguments.*.so*` 为 `csm-arguments-linux-x64` |
+| `linux-x64-gcc` | `[self-hosted, linux, x64]` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
 | `linux-x64-asan-ubsan` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
-| `windows-x64` | `[self-hosted, Windows, X64]` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | PowerShell 下 `ctest --test-dir build/windows-x64 --output-on-failure`；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x64` |
-| `windows-x86` | `[self-hosted, Windows, X64]` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | PowerShell 下 `ctest --test-dir build/windows-x86 --output-on-failure`；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x86` |
+| `windows-x64` | `[self-hosted, Windows, X64]` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | PowerShell 下 `ctest --test-dir build/windows-x64 --output-on-failure`；`scripts/check_windows_runtime_deps.ps1` 检查导入表仅系统 DLL 且 PE 子系统/OS 版本 ≥ 6.0；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x64` |
+| `windows-x86` | `[self-hosted, Windows, X64]` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | PowerShell 下 `ctest --test-dir build/windows-x86 --output-on-failure`；同样的运行时依赖与 PE 检查；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x86` |
 
 工具链准备由两个 composite action 完成：
 
 - `.github/actions/setup-linux-cmake`：runner 上没有 `cmake` 且 `$HOME/.local/bin/cmake`
   不存在时，通过清华 PyPI 镜像用 `python3 -m pip install --user --disable-pip-version-check`
   依次安装 `pip==21.3.1` 与 `cmake==3.25.2`（适配 runner 的旧 Python 与 manylinux
-  wheel），随后把 `$HOME/.local/bin` 追加到 `GITHUB_PATH`。
+  wheel），随后把 `$HOME/.local/bin` 追加到 `GITHUB_PATH`。输入 `install-zig: 'true'` 时
+  额外安装 `ziglang==0.13.0`（同一镜像），把其可执行文件路径写入 `ZIG_BIN` 并设置可执行位。
 - `.github/actions/setup-windows-w64devkit`：把 `w64devkit` 自解压包缓存到
   `$env:RUNNER_TOOL_CACHE\w64devkit-csm-arguments`，缺失时依次尝试 GitHub 直连与
   `gh-proxy.com` 镜像下载，校验固定 SHA256 后以 `-y -o<目录>` 解压；把
@@ -141,10 +145,51 @@ CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，
 
 > [!NOTE]
 > 修改测试矩阵或工具链时以 `.github/workflows/ci.yml` 与 `.github/actions/` 为准，并同步
-> 更新本节。Linux x64 覆盖 Release 与 ASan+UBSan 两种构建，Windows 覆盖 x64 与 x86
-> 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。Linux runner 未安装 `libtsan`
-> 且无 sudo 安装权限，故 CI 不含 ThreadSanitizer job；并发用例在 ASan+UBSan 与
-> Windows 构建中照常运行。
+> 更新本节。Linux x64 覆盖 Zig glibc 2.17 基线、GCC Release 与 ASan+UBSan 三种构建，
+> Windows 覆盖 x64 与 x86 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。Linux runner
+> 未安装 `libtsan` 且无 sudo 安装权限，故 CI 不含 ThreadSanitizer job；并发用例在
+> ASan+UBSan 与 Windows 构建中照常运行。
+
+## 产物基线与兼容构建
+
+目标基线：
+
+- **Linux x64**：`libcsm_arguments.x64.so` 只要求 glibc 2.17 及以下符号版本，`NEEDED`
+  仅 `libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`
+  （均为系统库；Zig 产物会显式声明加载器，加载器也提供 `__tls_get_addr`），覆盖 RHEL 7+、
+  Debian 8+、Ubuntu 13.10+（含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3）。
+- **Windows x64/x86**：`libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll` 的 PE 子系统
+  与 OS 版本为 6.00（Windows Vista+），导入表仅 `KERNEL32.dll`、`msvcrt.dll`（系统自带），
+  静态链接 libgcc，不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`。
+
+Linux 兼容产物本地复现：
+
+```bash
+# 安装 Zig（Python 3.6+，装入用户目录；也可自行准备 zig 并设置 ZIG_BIN）
+python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "ziglang==0.13.0"
+chmod +x scripts/zig-cc.sh
+cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+  -DCMAKE_C_COMPILER="$PWD/scripts/zig-cc.sh"
+cmake --build build/linux-x64 --parallel
+ctest --test-dir build/linux-x64 --output-on-failure
+bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
+bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+```
+
+- `scripts/zig-cc.sh` 优先使用 `ZIG_BIN`，否则依次找 PATH 中的 `zig` 与 `ziglang` Python
+  包；`ZIG_TARGET` 默认 `x86_64-linux-gnu.2.17`。
+- `scripts/check_linux_glibc.sh` 读取 `readelf --version-info` 中的 `GLIBC_*` 版本并拒收
+  高于基线的符号；`scripts/check_linux_runtime_deps.sh` 检查 `readelf -d` 的 `NEEDED`
+  白名单。
+- `scripts/check_windows_runtime_deps.ps1` 解析 PE 导入表、子系统与 OS 版本，默认允许
+  `kernel32.dll`、`msvcrt.dll` 且要求版本不低于 6.0；Windows 下复现后可直接运行。
+
+> [!NOTE]
+> 自托管 Linux runner 只有 `unshare`/`bwrap`，没有 docker/podman 等容器工具且无 sudo，
+> 无法运行 manylinux2014 容器；因此 Linux 兼容产物改为用 Zig 自带 clang 指定 glibc 2.17
+> 目标来构建，并以符号版本检查保证与 manylinux2014（glibc 2.17）等效的基线。Windows
+> 产物由 MinGW 构建，`msvcrt.dll` 是 Windows 自带系统库；若需要只导入 `KERNEL32.dll`，
+> 可用 MSVC 静态 CRT（`/MT`）本地构建，同样通过运行时依赖检查。
 
 ## 样本与参考实现
 

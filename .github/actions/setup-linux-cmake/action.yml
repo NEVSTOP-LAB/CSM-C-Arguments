@@ -1,5 +1,11 @@
 name: Setup Linux CMake
-description: Ensure CMake is available on the self-hosted Linux runner.
+description: Ensure CMake (and optionally Zig) is available on the self-hosted Linux runner.
+
+inputs:
+  install-zig:
+    description: Install the Zig compiler from the Tsinghua PyPI mirror for glibc-baseline builds.
+    required: false
+    default: 'false'
 
 runs:
   using: composite
@@ -18,3 +24,16 @@ runs:
         export PATH="$HOME/.local/bin:$PATH"
         cmake --version | head -1
         gcc --version | head -1
+
+    - name: Ensure Zig
+      if: ${{ inputs.install-zig == 'true' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! python3 -c 'import ziglang' >/dev/null 2>&1; then
+          python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "ziglang==0.13.0"
+        fi
+        zig="$(python3 -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
+        chmod +x "$zig"
+        echo "ZIG_BIN=$zig" >> "$GITHUB_ENV"
+        "$zig" version
