@@ -47,6 +47,19 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 
 详细构建选项、测试标签与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
+### 产物兼容性检查
+
+共享库会被 LabVIEW、Python、C# 等第三方进程直接加载，交付前按目标基线构建并检查：
+
+```bash
+# Linux x64：glibc 2.17 符号基线 + 仅系统库依赖（Zig 构建方式见 docs/development.md）
+bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
+bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+
+# Windows：仅系统 DLL 导入 + PE 子系统/OS 6.00
+./scripts/check_windows_runtime_deps.ps1 -Path build/windows-x64/bin/*.dll
+```
+
 ## 代码与文档约定
 
 - 使用 C11，不开编译器扩展；保持 MSVC `/W4` 与 GCC/Clang `-Wall -Wextra -Wpedantic`
