@@ -6,33 +6,37 @@ on:
   workflow_dispatch:
 
 jobs:
-  probe:
+  zig-glibc217:
     runs-on: [self-hosted, linux, x64]
+    env:
+      CSM_MASSDATA_RUNTIME_DIR: ${{ runner.temp }}/csm-massdata-runtime
     steps:
       - uses: actions/checkout@v4
-      - name: Probe container and toolchain options
+      - uses: ./.github/actions/setup-linux-cmake
+      - name: Install Zig and build with glibc 2.17 target
         run: |
-          set +e
-          echo "--- identity"
-          id
-          echo "--- glibc/toolchain"
-          ldd --version | head -1
-          gcc --version | head -1
-          command -v readelf objdump
-          echo "--- container tools"
-          for c in docker podman buildah skopeo crane proot unshare bwrap fakeroot chroot; do printf '%s\t' "$c"; command -v "$c" || echo -; done
-          ls -l /var/run/docker.sock /run/podman/podman.sock 2>&1
-          echo "--- docker info"
-          timeout 15 docker info 2>&1 | head -8
-          echo "--- podman info"
-          timeout 15 podman info 2>&1 | head -8
-          echo "--- registry network"
-          timeout 15 curl -sSI https://quay.io/v2/ -o /dev/null -w 'quay=%{http_code} t=%{time_total}\n'
-          timeout 15 curl -sSI https://registry-1.docker.io/v2/ -o /dev/null -w 'dockerhub=%{http_code} t=%{time_total}\n'
-          timeout 15 curl -sSI https://mirrors.aliyun.com -o /dev/null -w 'aliyun=%{http_code} t=%{time_total}\n'
-          echo "--- python/zig availability"
+          set -euo pipefail
           python3 -m pip --version
-          timeout 60 python3 -m pip index versions ziglang -i https://pypi.tuna.tsinghua.edu.cn/simple 2>&1 | head -4
-          echo "--- local cached tools"
-          ls -la "$HOME/.local/bin" 2>/dev/null | head
-          exit 0
+          if ! python3 -c "import ziglang" >/dev/null 2>&1; then
+            python3 -m pip install --user --disable-pip-version-check -i https://pypi.tuna.tsinghua.edu.cn/simple "ziglang==0.13.0"
+          fi
+          ZIG="$(python3 -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
+          chmod +x "$ZIG"
+          "$ZIG" version
+          mkdir -p "$RUNNER_TEMP/zigwrap"
+          cat > "$RUNNER_TEMP/zigwrap/zigcc" <<EOF
+          #!/usr/bin/env bash
+          exec "$ZIG" cc -target x86_64-linux-gnu.2.17 "\$@"
+          EOF
+          chmod +x "$RUNNER_TEMP/zigwrap/zigcc"
+          export PATH="$HOME/.local/bin:$PATH"
+          cmake -S . -B build/probe-zig -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$RUNNER_TEMP/zigwrap/zigcc"
+          cmake --build build/probe-zig --parallel
+          mkdir -p "$CSM_MASSDATA_RUNTIME_DIR"
+          ctest --test-dir build/probe-zig --output-on-failure
+          echo "--- NEEDED"
+          readelf -d build/probe-zig/bin/libcsm_arguments.x64.so | grep NEEDED || true
+          echo "--- GLIBC versions"
+          readelf --version-info build/probe-zig/bin/libcsm_arguments.x64.so | grep -o 'GLIBC_[0-9][0-9.]*' | sort -uV
+          echo "--- compiler id"
+          grep -E 'CMAKE_C_COMPILER_ID|CMAKE_C_COMPILER_VERSION' build/probe-zig/CMakeFiles/*/CMakeCCompiler.cmake | head -5 || true
