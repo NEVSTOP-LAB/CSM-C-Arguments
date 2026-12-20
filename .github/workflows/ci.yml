@@ -1,11 +1,14 @@
 # 持续集成：在组织自托管 runner 上构建并测试全部平台矩阵。
 #
-# - linux-x64：GCC Release 构建 + 全部 CTest + 上传 .so
-# - linux-x64-asan-ubsan：ASan + UBSan 调试构建
-# - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest + 上传 .dll
+# - linux-x64：Zig（clang）以 glibc 2.17 为目标构建 Linux 共享库，全部 CTest，
+#   检查 GLIBC_* 符号版本上限与 NEEDED 依赖，上传兼容产物
+# - linux-x64-gcc：主机 GCC Release 构建与测试（验证标准 GCC 工具链）
+# - linux-x64-asan-ubsan：GCC ASan + UBSan 调试构建
+# - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest
+#   + 检查 PE 6.00 与导入表，上传 .dll
 #
 # 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
-# - Linux 通过 pip（Tsinghua PyPI 镜像）安装便携 CMake
+# - Linux 通过 pip（Tsinghua PyPI 镜像）安装便携 CMake；glibc 2.17 产物额外安装 Zig
 # - Windows 通过 w64devkit 自解压包获得 gcc/cmake/ninja（缓存到 RUNNER_TOOL_CACHE）
 
 name: CI
@@ -31,6 +34,41 @@ env:
 
 jobs:
   linux-x64:
+    name: Linux x64 (glibc 2.17 baseline)
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-linux-cmake
+        with:
+          install-zig: 'true'
+
+      - name: Configure (Zig, glibc 2.17)
+        run: |
+          chmod +x scripts/zig-cc.sh
+          cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
+
+      - name: Build
+        run: cmake --build build/linux-x64 --parallel
+
+      - name: Test
+        run: ctest --test-dir build/linux-x64 --output-on-failure
+
+      - name: Check glibc symbol baseline
+        run: bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
+
+      - name: Check runtime dependencies
+        run: bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+
+      - name: Archive shared library
+        uses: actions/upload-artifact@v4
+        with:
+          name: csm-arguments-linux-x64
+          path: build/linux-x64/bin/libcsm_arguments.*.so*
+          if-no-files-found: error
+
+  linux-x64-gcc:
     name: Linux x64 (GCC)
     runs-on: [self-hosted, linux, x64]
     steps:
@@ -39,20 +77,13 @@ jobs:
       - uses: ./.github/actions/setup-linux-cmake
 
       - name: Configure
-        run: cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+        run: cmake -S . -B build/linux-x64-gcc -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build/linux-x64 --parallel
+        run: cmake --build build/linux-x64-gcc --parallel
 
       - name: Test
-        run: ctest --test-dir build/linux-x64 --output-on-failure
-
-      - name: Archive shared library
-        uses: actions/upload-artifact@v4
-        with:
-          name: csm-arguments-linux-x64
-          path: build/linux-x64/bin/libcsm_arguments.*.so*
-          if-no-files-found: error
+        run: ctest --test-dir build/linux-x64-gcc --output-on-failure
 
   linux-x64-asan-ubsan:
     name: Linux x64 (ASan + UBSan)
@@ -101,6 +132,15 @@ jobs:
           ctest --test-dir build/windows-x64 --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
 
+      - name: Check runtime dependencies and PE baseline
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $libraries = @(Get-ChildItem build/windows-x64/bin -Filter *.dll | Select-Object -ExpandProperty FullName)
+          if ($libraries.Count -eq 0) { throw 'no DLL found' }
+          & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
+          if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
+
       - name: Archive shared library
         uses: actions/upload-artifact@v4
         with:
@@ -131,6 +171,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
           ctest --test-dir build/windows-x86 --output-on-failure
           if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
+
+      - name: Check runtime dependencies and PE baseline
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $libraries = @(Get-ChildItem build/windows-x86/bin -Filter *.dll | Select-Object -ExpandProperty FullName)
+          if ($libraries.Count -eq 0) { throw 'no DLL found' }
+          & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
+          if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
 
       - name: Archive shared library
         uses: actions/upload-artifact@v4

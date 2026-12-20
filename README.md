@@ -348,6 +348,28 @@ ERRSTR 不报错规则、HEXSTR 完整 blob、API String 各类型文本语法�
 [`docs/variant-binary-format.md`](docs/variant-binary-format.md) 与
 [`docs/c-api.md`](docs/c-api.md)。
 
+## 兼容性
+
+CI 上传的共享库按较低的系统基线构建，并在构建阶段自动检查，避免把新系统库依赖带入
+下游进程：
+
+| 平台 | 产物 | 最低环境 | 运行时加载依赖 |
+| --- | --- | --- | --- |
+| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libc.so.6`、`libm.so.6`、`libpthread.so.0`（均为系统库） |
+| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | `KERNEL32.dll`、`msvcrt.dll`（系统自带；不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`） |
+
+- Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
+  编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
+  `scripts/check_linux_runtime_deps.sh <库>` 限制 `NEEDED` 只能是上表系统库。
+- Windows 产物用 w64devkit MinGW 构建并静态链接 libgcc，PE 子系统/OS 版本固定为 6.00；
+  `scripts/check_windows_runtime_deps.ps1 -Path <dll...>` 检查导入表与 PE 版本。
+- 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
+
+> [!NOTE]
+> 本仓库不提交预编译二进制；兼容性检查作用于 CI 上传的产物（以及按同样命令本地构建的
+> 产物）。`CSM-C-Arguments` 的 MassData 部分直接链接随源码编译的共享核心，因此与其保持一致
+> 的 glibc 2.17 / Windows 系统库基线即可与 LabVIEW、C#、Python 共享区域。
+
 ## 构建与测试
 
 需要 CMake 3.16 及以上、C11 编译器（Windows MSVC 或 MinGW-w64，Linux GCC/Clang）：
@@ -382,6 +404,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `src/third_party/csm_massdata/` | vendored 的 MassData 共享核心源码与许可 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本与测试构造器 |
 | `tools/` | LabVIEW 样本导出脚本与 MassData 核心更新脚本 |
+| `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
 | `docs/` | 格式说明、C 接口文档、开发与验证记录 |
 | `.github/workflows/` | CI 构建与测试矩阵 |
 
