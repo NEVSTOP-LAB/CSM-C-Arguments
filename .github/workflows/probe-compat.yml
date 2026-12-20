@@ -1,0 +1,38 @@
+name: Probe compat toolchain
+
+on:
+  push:
+    branches: [feat/compat-baseline]
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: [self-hosted, linux, x64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe container and toolchain options
+        run: |
+          set +e
+          echo "--- identity"
+          id
+          echo "--- glibc/toolchain"
+          ldd --version | head -1
+          gcc --version | head -1
+          command -v readelf objdump
+          echo "--- container tools"
+          for c in docker podman buildah skopeo crane proot unshare bwrap fakeroot chroot; do printf '%s\t' "$c"; command -v "$c" || echo -; done
+          ls -l /var/run/docker.sock /run/podman/podman.sock 2>&1
+          echo "--- docker info"
+          timeout 15 docker info 2>&1 | head -8
+          echo "--- podman info"
+          timeout 15 podman info 2>&1 | head -8
+          echo "--- registry network"
+          timeout 15 curl -sSI https://quay.io/v2/ -o /dev/null -w 'quay=%{http_code} t=%{time_total}\n'
+          timeout 15 curl -sSI https://registry-1.docker.io/v2/ -o /dev/null -w 'dockerhub=%{http_code} t=%{time_total}\n'
+          timeout 15 curl -sSI https://mirrors.aliyun.com -o /dev/null -w 'aliyun=%{http_code} t=%{time_total}\n'
+          echo "--- python/zig availability"
+          python3 -m pip --version
+          timeout 60 python3 -m pip index versions ziglang -i https://pypi.tuna.tsinghua.edu.cn/simple 2>&1 | head -4
+          echo "--- local cached tools"
+          ls -la "$HOME/.local/bin" 2>/dev/null | head
+          exit 0
