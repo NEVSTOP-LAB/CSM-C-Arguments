@@ -1511,15 +1511,6 @@ static csm_arg_status_t api_timestamp_encode_default(const csm_arg_timestamp_t *
 #  define API_GMTIME(tm, t) (gmtime_r((t), (tm)) != NULL)
 #endif
 
-static void api_timezone_sync(void)
-{
-#if defined(_WIN32)
-    _tzset();
-#else
-    tzset();
-#endif
-}
-
 static const char *const api_weekday_short[7] = {"Mon", "Tue", "Wed", "Thu",
                                                   "Fri", "Sat", "Sun"};
 static const char *const api_weekday_long[7] = {"Monday", "Tuesday", "Wednesday",
@@ -2036,7 +2027,6 @@ static csm_arg_status_t api_parse_with_format(csm_arg_str_view_t text,
                 struct tm local_tm;
                 char zone_buffer[64];
                 zone_buffer[0] = '\0';
-                api_timezone_sync();
                 if (API_LOCALTIME(&local_tm, &now)) {
                     if (strftime(zone_buffer, sizeof(zone_buffer), "%Z", &local_tm) == 0) {
                         zone_buffer[0] = '\0';
@@ -2155,7 +2145,6 @@ static csm_arg_status_t api_timestamp_encode_local(const csm_arg_timestamp_t *st
         unix_seconds = days * 86400LL + (int64_t)hour * 3600 + (int64_t)minute * 60 + second;
     }
     instant = (time_t)unix_seconds;
-    api_timezone_sync();
     if (!API_LOCALTIME(&local_tm, &instant)) {
         return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "无法把时间戳转换为本地时间");
     }
@@ -2425,7 +2414,6 @@ static csm_arg_status_t api_parse_custom_format(csm_arg_str_view_t text,
         tm.tm_min = parsed.fields.minute;
         tm.tm_sec = parsed.fields.second;
         tm.tm_isdst = -1;
-        api_timezone_sync();
         instant = mktime(&tm);
         unix_seconds = (int64_t)instant;
         if (instant == (time_t)-1) {

@@ -34,9 +34,9 @@
 - `csm_arg_status_name(status)`：返回状态码的静态名称（`"OK"`、`"ERROR_FORMAT"`、
   `"ERROR_INVALID_ARGUMENT"`、`"ERROR_NO_MEMORY"`、`"ERROR_CORE"`，未知值为
   `"UNKNOWN"`），不需要释放。
-- `csm_arg_last_error()`：返回本线程最近一次失败的可读消息（UTF-8 字节串，永久缓冲区内
-  以 NUL 结尾，初始为空串）。返回的指针由库拥有，不要释放或修改；内容在下一次本线程写入
-  错误消息前有效。成功调用不保证清空之前的消息，只在需要诊断时于失败后读取。
+- `csm_arg_last_error()`：返回本线程最近一次失败的可读消息（UTF-8 字节串，线程局部缓冲区
+  内以 NUL 结尾，初始为空串）。返回的指针由库拥有，不要释放或修改；内容在下一次本线程
+  写入错误消息前有效。成功调用不保证清空之前的消息，只在需要诊断时于失败后读取。
 - 错误消息放在线程局部存储中，不同线程互不覆盖。
 - 输出参数在验证开始时就写成安全的空值（字符串/字节/结果结构的指针置 `NULL`、长度置 0），
   因此失败后调用方仍可安全调用对应的 `*_free` 函数或释放已成功返回的对象。
@@ -57,8 +57,8 @@
 | `csm_arg_parsed_variant_t` | 拥有 `type` 与 `attributes` 数组；`data` 视图借用输入 | `csm_arg_parsed_variant_free(&parsed)` |
 | `csm_arg_decoded_attribute_t[]` | 每个元素的 `name`、`value`、`type` 由调用方拥有 | `csm_arg_decoded_attributes_free(attrs, count)` |
 | `csm_arg_str_list_t` | 拥有 `items` 数组与每个字符串 | `csm_arg_str_list_free(&list)` |
-| `csm_arg_type_t *` | 引用计数、不可变 | `csm_arg_type_release(type)` |
-| `csm_arg_value_t *` | 引用计数；`ARRAY` / `CLUSTER` 在构建阶段可变，追加操作会 retain 元素并复制字段名 | `csm_arg_value_release(value)` |
+| `csm_arg_type_t *` | 不可变、原子引用计数 | `csm_arg_type_release(type)` |
+| `csm_arg_value_t *` | 原子引用计数；`ARRAY` / `CLUSTER` 在构建阶段可变，追加操作会 retain 元素并复制字段名 | `csm_arg_value_release(value)` |
 
 通用约定：
 
@@ -75,6 +75,16 @@
   用 `csm_arg_value_retain()` / `csm_arg_value_copy()` 或 `csm_arg_type_retain()` /
   `csm_arg_type_copy()` 取得自己的引用。
 - `csm_arg_last_error()` 的消息不跨线程保存；跨线程调用时各自读取本线程消息。
+
+### 线程安全
+
+- 库内没有可变的进程级全局状态；编码、解码、格式化与查询函数可被多个线程同时调用，输出与临时缓冲都在调用方或线程局部。
+- `csm_arg_last_error()` 的缓冲区是线程局部存储，每个线程只读写自己的消息；返回的指针在下一次本线程写入失败消息前有效，不能跨线程共享该指针。
+- `csm_arg_type_t` 不可变；`csm_arg_value_t` 在构造完成（`ARRAY` / `CLUSTER` 的 `append` 结束）后只读。两者的引用计数使用原子操作，可跨线程共享同一类型/值并并发调用 `csm_arg_type_retain()` / `csm_arg_type_release()` 与 `csm_arg_value_retain()` / `csm_arg_value_release()`。
+- `csm_arg_value_array_append()` 与 `csm_arg_value_cluster_append()` 修改集合本身，不是线程安全的：同一 `csm_arg_value_t` 的构建阶段由单线程独占，或由调用方自行同步；不要在追加期间并发读取或追加同一对象。
+- MassData 的共享核心在内部加锁，`csm_arg_config_massdata_parameter_cache_size()`、`csm_arg_convert_massdata_to_argument*()`、`csm_arg_convert_argument_to_massdata()` 与 `csm_arg_massdata_parameter_status()` 可被多个线程并发调用。
+- API String 的本地时间格式解析/输出使用 CRT 的 `localtime_s()` / `localtime_r()`、`gmtime_s()` / `gmtime_r()` 与 `mktime()`，库本身不读取或修改 `TZ`。修改 `TZ` 后按平台调用 `_tzset()` 或 `tzset()`，且不要在其他线程进行本地时间转换时并发修改 `TZ`。
+- `tests/test_thread_safety.c` 覆盖 `csm_arg_last_error()` 的线程局部隔离、共享类型/值的并发引用计数与编解码、并发 API String 与本地时间转换。
 
 ## 类型与值模型
 

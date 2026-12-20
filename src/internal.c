@@ -4,6 +4,10 @@
 #include <stdint.h>
 
 #if defined(_MSC_VER)
+#  include <intrin.h>
+#endif
+
+#if defined(_MSC_VER)
 #  define CSM_ARG_THREAD_LOCAL __declspec(thread)
 #else
 #  define CSM_ARG_THREAD_LOCAL __thread
@@ -47,6 +51,24 @@ const char *csm_arg_status_name(csm_arg_status_t status)
 const char *csm_arg_last_error(void)
 {
     return g_last_error;
+}
+
+uint32_t csm_arg__refcount_inc(uint32_t *counter)
+{
+#if defined(_MSC_VER)
+    return (uint32_t)_InterlockedIncrement((volatile long *)(void *)counter);
+#else
+    return __atomic_add_fetch(counter, 1u, __ATOMIC_SEQ_CST);
+#endif
+}
+
+uint32_t csm_arg__refcount_dec(uint32_t *counter)
+{
+#if defined(_MSC_VER)
+    return (uint32_t)_InterlockedDecrement((volatile long *)(void *)counter);
+#else
+    return __atomic_sub_fetch(counter, 1u, __ATOMIC_SEQ_CST);
+#endif
 }
 
 void csm_arg__set_message(const char *format, ...)

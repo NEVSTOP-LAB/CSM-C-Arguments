@@ -6,7 +6,8 @@ set(CSM_ARGUMENTS_TEST_TARGETS
   test_api_string
   test_interop_samples
   test_type_coverage
-  test_robustness)
+  test_robustness
+  test_thread_safety)
 
 foreach(test_target IN LISTS CSM_ARGUMENTS_TEST_TARGETS)
   add_executable(${test_target} ${test_target}.c)
@@ -32,3 +33,4 @@ endforeach()
 set_tests_properties(test_interop_samples test_type_coverage PROPERTIES LABELS "interop")
 set_tests_properties(test_robustness PROPERTIES LABELS "robustness")
 set_tests_properties(test_mass_data PROPERTIES LABELS "massdata")
+set_tests_properties(test_thread_safety PROPERTIES LABELS "unit;thread")

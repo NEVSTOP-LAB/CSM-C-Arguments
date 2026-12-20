@@ -451,7 +451,7 @@ csm_arg_type_t *csm_arg_type_retain(const csm_arg_type_t *type)
         return NULL;
     }
     mutable_type = (csm_arg_type_t *)type;
-    ++mutable_type->refcount;
+    (void)csm_arg__refcount_inc(&mutable_type->refcount);
     return mutable_type;
 }
 
@@ -461,7 +461,7 @@ void csm_arg_type_release(csm_arg_type_t *type)
     if (type == NULL) {
         return;
     }
-    if (--type->refcount != 0) {
+    if (csm_arg__refcount_dec(&type->refcount) != 0u) {
         return;
     }
     free(type->name);

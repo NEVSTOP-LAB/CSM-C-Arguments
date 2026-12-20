@@ -182,7 +182,7 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
 | Complex（范围） | 仅 `CSG` / `CDB`；扩展精度 `CXT` 与带物理单位的复数不在支持范围 |
 | Complex（单精度） | `CSG` 的实部与虚部各自收窄到单精度，编码与解码都如此（LabVIEW 实测编码逐分量收窄，与 `SGL` 一致） |
 | Timestamp | 编码固定输出缺省 RFC3339（`YYYY-MM-DDTHH:MM:SS.mmmZ`，毫秒精度）；解码接受 RFC3339 或 `TimeStamp_String(Format_String)`，返回 `CSM_ARG_VALUE_TIMESTAMP` 值 |
-| Timestamp（时区） | RFC3339 按自带的偏移解释；带格式串的文本按**本机时区**的墙钟时间解释与写出（与 `Text to Timestamp` 一致） |
+| Timestamp（时区） | RFC3339 按自带的偏移解释；带格式串的文本按**本机时区**的墙钟时间解释与写出（与 `Text to Timestamp` 一致，时区取自 CRT，修改 `TZ` 后调用 `_tzset()` / `tzset()`） |
 | Timestamp（精度） | 缺省 RFC3339 只输出毫秒，往返丢失亚毫秒精度；HEXSTR 保留完整的 2^-64 秒 |
 | Timestamp（格式串） | 支持常用 `strftime` / `strptime` 指令子集：`%Y` `%y` `%m` `%d` `%H` `%I` `%M` `%S` `%f` `%p` `%j` `%a` `%A` `%b` `%B` `%z` `%Z` `%%` 等 |
 | Enum | 枚举项文本，或 `[number][--\|__\|==][enum string]`；匹配不区分大小写，按项顺序先完整匹配、再正则匹配、模式非法时子串匹配 |

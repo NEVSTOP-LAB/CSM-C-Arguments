@@ -757,7 +757,7 @@ csm_arg_value_t *csm_arg_value_retain(const csm_arg_value_t *value)
         return NULL;
     }
     mutable_value = (csm_arg_value_t *)value;
-    ++mutable_value->refcount;
+    (void)csm_arg__refcount_inc(&mutable_value->refcount);
     return mutable_value;
 }
 
@@ -767,10 +767,7 @@ void csm_arg_value_release(csm_arg_value_t *value)
     if (value == NULL) {
         return;
     }
-    if (value->refcount > 0) {
-        --value->refcount;
-    }
-    if (value->refcount != 0) {
+    if (csm_arg__refcount_dec(&value->refcount) != 0u) {
         return;
     }
     switch (value->kind) {

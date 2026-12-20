@@ -16,7 +16,7 @@
 | `src/api_string.c`、`src/api_string_compound.c`、`src/api_string_internal.h` | CSM API String 分派与各类型文本编解码 |
 | `src/third_party/csm_massdata/` | vendored 的 MassData 共享核心（`csm_massdata.c` / `.h`、`LICENSE`、来源 `README.md`） |
 | `tests/CMakeLists.txt` | 测试目标定义与 CTest 注册 |
-| `tests/test_*.c` | 8 个 C 测试可执行程序 |
+| `tests/test_*.c` | 9 个 C 测试可执行程序 |
 | `tests/test_util.h` | 测试断言宏与十六进制/字符串比较辅助 |
 | `tests/labview_case_builders.h` | 按样本键构造公共类型与值的共享构造器 |
 | `tests/samples/` | 由 Python 参考仓库导出的 LabVIEW 实测样本 C 头文件（生成物） |
@@ -103,6 +103,7 @@ cmake --install build --prefix build/install
 | `test_interop_samples` | 从参考仓库导出的 LabVIEW 实测样本（variant、SAFESTR、ERRSTR、HEXSTR、API String） | `interop` |
 | `test_type_coverage` | 类型用例表的全类型编解码覆盖与差异清单 | `interop` |
 | `test_robustness` | 畸形、截断、随机化输入与类型/值不匹配的健壮性 | `robustness` |
+| `test_thread_safety` | `csm_arg_last_error()` 线程局部隔离、共享类型/值原子引用计数、并发编解码与本地时间转换 | `unit`、`thread` |
 
 常用测试命令：
 

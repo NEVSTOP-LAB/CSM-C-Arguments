@@ -42,6 +42,7 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 | `tests/test_interop_samples.c` | 导出的 LabVIEW 实测样本回归 |
 | `tests/test_type_coverage.c` | 全类型覆盖与差异清单 |
 | `tests/test_robustness.c` | 畸形、截断、随机输入与类型/值不匹配的健壮性 |
+| `tests/test_thread_safety.c` | 线程局部错误消息、原子引用计数、并发编解码与本地时间转换 |
 | `tests/test_util.h` | 断言与比较辅助宏 |
 | `tests/labview_case_builders.h` | 按样本键构造类型/值的共享构造器 |
 
