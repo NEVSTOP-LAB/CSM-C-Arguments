@@ -4,3 +4,7 @@ out/
 *.user
 *.suo
 work/
+
+.tmp/
+/lib/*
+!/lib/.gitkeep
