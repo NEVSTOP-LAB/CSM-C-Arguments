@@ -331,6 +331,16 @@ static void test_marker_and_error_paths(void)
     csm_arg_type_release(i32);
 }
 
+static void test_null_empty_view_is_rejected(void)
+{
+    csm_arg_hexstr_result_t result;
+
+    memset(&result, 0, sizeof(result));
+    TEST_FORMAT_ERROR(csm_arg_convert_hexstr_to_data(
+        csm_arg_str_view_of(NULL, 0), 0, &result));
+    csm_arg_hexstr_result_free(&result);
+}
+
 static void test_waveform_round_trip(void)
 {
     static const double y[] = {1.0, 2.0};
@@ -484,6 +494,7 @@ int main(void)
     test_encode_matches_labview_codec_cases();
     test_decode_every_labview_sample();
     test_marker_and_error_paths();
+    test_null_empty_view_is_rejected();
     test_waveform_round_trip();
     test_attributes_round_trip();
     test_unsupported_types_still_round_trip_locally();
