@@ -93,8 +93,8 @@ cmake --install build --prefix build/install
 
 ## 测试
 
-`tests/CMakeLists.txt` 为下列目标各自创建可执行文件、链接 `csm_arguments`，包含
-`tests/` 与 `src/`，并注册为 CTest 用例：
+`tests/CMakeLists.txt` 为下列目标各自创建可执行文件、链接 `csm_arguments`，Linux 测试
+额外链接 `csm_massdata`；测试包含 `tests/` 与 `src/`，并注册为 CTest 用例：
 
 | 测试目标 | 覆盖内容 | CTest 标签 |
 | --- | --- | --- |
