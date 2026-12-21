@@ -1,15 +1,5 @@
-# 持续集成：在组织自托管 runner 上构建并测试全部平台矩阵。
-#
-# - linux-x64：Zig（clang）以 glibc 2.17 为目标构建 Linux 共享库，全部 CTest，
-#   检查 GLIBC_* 符号版本上限与 NEEDED 依赖，上传兼容产物
-# - linux-x64-gcc：主机 GCC Release 构建与测试（验证标准 GCC 工具链）
-# - linux-x64-asan-ubsan：GCC ASan + UBSan 调试构建
-# - windows-x64 / windows-x86：w64devkit（gcc/cmake/ninja）Release 构建 + 全部 CTest
-#   + 检查 PE 6.00 与导入表，上传 .dll
-#
-# 自托管 runner 初始环境只有 gcc/make（Linux）与 git（Windows）：
-# - Linux 通过 pip（Tsinghua PyPI 镜像）安装便携 CMake；glibc 2.17 产物额外安装 Zig
-# - Windows 通过 w64devkit 自解压包获得 gcc/cmake/ninja（缓存到 RUNNER_TOOL_CACHE）
+# 在 GitHub-hosted runner 上按 MassData 发布矩阵构建 Linux x64/arm64、Windows x64/x86。
+# Linux x64 额外使用 Zig 生成 glibc 2.17 兼容产物；GCC 与 ASan/UBSan 另设验证任务。
 
 name: CI
 
@@ -26,168 +16,169 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 env:
   CTEST_OUTPUT_ON_FAILURE: "1"
 
 jobs:
-  linux-x64:
-    name: Linux x64 (glibc 2.17 baseline)
-    runs-on: [self-hosted, linux, x64]
+  build-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-24.04
+            arch: x64
+            platform: linux
+          - name: linux-arm64
+            os: ubuntu-24.04-arm
+            arch: arm64
+            platform: linux
+          - name: windows-x64
+            os: windows-2022
+            arch: x64
+            platform: windows
+            compiler: gcc
+          - name: windows-x86
+            os: windows-2022
+            arch: x86
+            platform: windows
+            compiler: i686-w64-mingw32-gcc
     steps:
       - uses: actions/checkout@v4
 
-      - uses: ./.github/actions/setup-linux-cmake
+      - uses: actions/setup-python@v5
+        if: matrix.name == 'linux-x64'
         with:
-          install-zig: 'true'
+          python-version: '3.11'
 
-      - name: Configure (Zig, glibc 2.17)
+      - name: Install Zig
+        if: matrix.name == 'linux-x64'
         run: |
-          chmod +x scripts/zig-cc.sh
-          cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=ON -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
+          python -m pip install ziglang==0.13.0
+          zig="$(python -c 'import os, ziglang; print(os.path.join(os.path.dirname(ziglang.__file__), "zig"))')"
+          chmod +x "$zig"
+          echo "ZIG_BIN=$zig" >> "$GITHUB_ENV"
 
-      - name: Build
-        run: cmake --build build/linux-x64 --parallel
+      - uses: ./.github/actions/setup-windows-w64devkit
+        if: matrix.platform == 'windows'
 
-      - name: Test
-        run: ctest --test-dir build/linux-x64 --output-on-failure
+      - name: Configure Linux
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          if [ '${{ matrix.name }}' = 'linux-x64' ]; then
+            chmod +x scripts/zig-cc.sh
+            cmake -S . -B 'build/${{ matrix.name }}' -G 'Unix Makefiles' \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+              -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
+          else
+            cmake -S . -B 'build/${{ matrix.name }}' -G 'Unix Makefiles' \
+              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          fi
 
-      - name: Check glibc symbol baseline
-        run: bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
+      - name: Configure Windows
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
+          cmake -S . -B "build/${{ matrix.name }}" -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_C_COMPILER=${{ matrix.compiler }} -DBUILD_TESTING=ON
+          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
-      - name: Check runtime dependencies
-        run: bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
+      - name: Build Linux
+        if: matrix.platform == 'linux'
+        run: cmake --build build/${{ matrix.name }} --parallel
 
-      - name: Archive shared library
-        uses: actions/upload-artifact@v4
+      - name: Test Linux
+        if: matrix.platform == 'linux'
+        run: ctest --test-dir build/${{ matrix.name }} --output-on-failure
+
+      - name: Check Linux library compatibility
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          bash scripts/check_linux_glibc.sh 2.17 \
+            lib/libcsm_arguments.${{ matrix.arch }}.so* \
+            lib/libcsm_massdata.${{ matrix.arch }}.so.1
+          if [ '${{ matrix.arch }}' = 'arm64' ]; then
+            allowed='libc.so.6 libm.so.6 libpthread.so.0 ld-linux-aarch64.so.1 libcsm_massdata.arm64.so.1'
+            libraries=(lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1)
+            for library in "${libraries[@]}"; do
+              needed="$(readelf -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
+              printf '%s: NEEDED %s\n' "$library" "$(printf '%s' "$needed" | tr '\n' ' ')"
+              for item in $needed; do
+                case " $allowed " in
+                  *" $item "*) ;;
+                  *) echo "ERROR: $library needs disallowed dependency: $item" >&2; exit 1 ;;
+                esac
+              done
+            done
+          else
+            bash scripts/check_linux_runtime_deps.sh \
+              lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
+          fi
+
+      - name: Build and test Windows
+        if: matrix.platform == 'windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
+          cmake --build "build/${{ matrix.name }}" --config Release --parallel
+          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
+          ctest --test-dir "build/${{ matrix.name }}" -C Release --output-on-failure
+          if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
+
+      - name: Check Windows runtime dependencies
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
+          if ($libraries.Count -eq 0) { throw 'no DLL found' }
+          & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
+          if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: csm-arguments-linux-x64
+          name: csm-arguments-${{ matrix.name }}
           path: |
-            lib/libcsm_arguments.*.so*
-            lib/libcsm_massdata.*.so.1
+            lib/*
           if-no-files-found: error
 
   linux-x64-gcc:
     name: Linux x64 (GCC)
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-linux-cmake
-
       - name: Configure
-        run: cmake -S . -B build/linux-x64-gcc -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-
+        run: cmake -S . -B build/linux-x64-gcc -G 'Unix Makefiles' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
       - name: Build
         run: cmake --build build/linux-x64-gcc --parallel
-
       - name: Test
         run: ctest --test-dir build/linux-x64-gcc --output-on-failure
 
   linux-x64-asan-ubsan:
     name: Linux x64 (ASan + UBSan)
-    runs-on: [self-hosted, linux, x64]
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-linux-cmake
-
       - name: Configure
         run: >-
-          cmake -S . -B build/linux-x64-asan -G "Unix Makefiles"
+          cmake -S . -B build/linux-x64-asan -G 'Unix Makefiles'
           -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON
-          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
-          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
-          -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
-
+          -DCMAKE_C_FLAGS='-fsanitize=address,undefined -fno-omit-frame-pointer'
+          -DCMAKE_EXE_LINKER_FLAGS='-fsanitize=address,undefined'
+          -DCMAKE_SHARED_LINKER_FLAGS='-fsanitize=address,undefined'
       - name: Build
         run: cmake --build build/linux-x64-asan --parallel
-
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
           UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
         run: ctest --test-dir build/linux-x64-asan --output-on-failure
-
-  windows-x64:
-    name: Windows x64 (MinGW)
-    runs-on: [self-hosted, Windows, X64]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-windows-w64devkit
-
-      - name: Build and test
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
-          cmake --version | Select-Object -First 1
-          gcc --version | Select-Object -First 1
-          cmake -S . -B build/windows-x64 -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
-          cmake --build build/windows-x64
-          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
-          ctest --test-dir build/windows-x64 --output-on-failure
-          if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
-
-      - name: Check runtime dependencies and PE baseline
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
-          if ($libraries.Count -eq 0) { throw 'no DLL found' }
-          & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
-          if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
-
-      - name: Archive shared library
-        uses: actions/upload-artifact@v4
-        with:
-          name: csm-arguments-windows-x64
-          path: |
-            lib/*.dll
-            lib/*.dll.a
-          if-no-files-found: error
-
-  windows-x86:
-    name: Windows x86 (MinGW)
-    runs-on: [self-hosted, Windows, X64]
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: ./.github/actions/setup-windows-w64devkit
-
-      - name: Build and test
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
-          cmake --version | Select-Object -First 1
-          i686-w64-mingw32-gcc --version | Select-Object -First 1
-          cmake -S . -B build/windows-x86 -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=i686-w64-mingw32-gcc -DBUILD_TESTING=ON
-          if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
-          cmake --build build/windows-x86
-          if ($LASTEXITCODE -ne 0) { throw 'cmake build failed' }
-          ctest --test-dir build/windows-x86 --output-on-failure
-          if ($LASTEXITCODE -ne 0) { throw 'ctest failed' }
-
-      - name: Check runtime dependencies and PE baseline
-        shell: powershell
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
-          if ($libraries.Count -eq 0) { throw 'no DLL found' }
-          & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
-          if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
-
-      - name: Archive shared library
-        uses: actions/upload-artifact@v4
-        with:
-          name: csm-arguments-windows-x86
-          path: |
-            lib/*.dll
-            lib/*.dll.a
-          if-no-files-found: error
