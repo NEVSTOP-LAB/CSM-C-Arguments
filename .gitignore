@@ -6,4 +6,5 @@ out/
 work/
 
 .tmp/
-/lib/
+/lib/*
+!/lib/.gitkeep
