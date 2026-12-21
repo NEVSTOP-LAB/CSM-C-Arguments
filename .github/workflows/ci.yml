@@ -107,7 +107,7 @@ jobs:
         if: matrix.name == 'linux-arm64'
         shell: bash
         run: |
-          docker run --rm \
+          docker run --rm -i \
             -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
             -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
             quay.io/pypa/manylinux2014_aarch64 bash -s <<'SCRIPT'
