@@ -361,7 +361,7 @@ ERRSTR 不报错规则、HEXSTR 完整 blob、API String 各类型文本语法�
 
 ## 兼容性
 
-CI 上传的共享库按较低的系统基线构建，并在构建阶段自动检查，避免把新系统库依赖带入
+CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在构建阶段自动检查，避免把新系统库依赖带入
 下游进程：
 
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
@@ -393,7 +393,8 @@ ctest --test-dir build -C Release --output-on-failure
 
 构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
 可分发的 `csm_arguments` 动态库、导入库及匹配的 MassData 运行库会复制到仓库根目录
-`lib/`。测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
+`lib/`。`lib/` 中跟踪 main 分支 CI 提交的四平台产物，本地构建会覆盖同名文件。
+测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 ## 文件布局
@@ -413,11 +414,12 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
 | `src/third_party/csm_massdata/` | MassData 头文件、各平台预编译库与许可 |
+| `lib/` | 四平台可分发动态库，由 main 分支 CI 提交 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本与测试构造器 |
 | `tools/` | LabVIEW 样本导出脚本与 MassData 核心更新脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
 | `docs/` | 格式说明、C 接口文档、开发与验证记录 |
-| `.github/workflows/` | CI 构建与测试矩阵 |
+| `.github/workflows/` | CI 构建与测试矩阵、MassData 自动更新 |
 
 ## 文档索引
 

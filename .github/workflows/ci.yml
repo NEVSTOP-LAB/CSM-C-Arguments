@@ -7,6 +7,8 @@ on:
   push:
     branches:
       - "**"
+    paths-ignore:
+      - "lib/**"
     tags-ignore:
       - "v*"
   pull_request:
@@ -157,8 +159,51 @@ jobs:
         with:
           name: csm-arguments-${{ matrix.name }}
           path: |
-            lib/*
+            lib/libcsm_arguments.${{ matrix.arch }}.so
+            lib/libcsm_arguments.${{ matrix.arch }}.dll
+            lib/libcsm_arguments.${{ matrix.arch }}.dll.a
+            lib/libcsm_massdata.${{ matrix.arch }}.so.1
+            lib/csm_massdata.${{ matrix.arch }}.dll
           if-no-files-found: error
+
+  commit-lib:
+    name: 提交 lib 动态库
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: csm-arguments-*
+
+      - name: 复制动态库到 lib
+        run: |
+          set -euo pipefail
+          for dir in artifacts/*; do
+            cp -v "$dir"/* lib/
+          done
+
+      - name: 提交 lib 变化
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add lib
+          if git diff --cached --quiet; then
+            echo 'lib/ 无变化，跳过提交'
+            exit 0
+          fi
+          git commit -m 'chore: 更新 lib 动态库'
+          git pull --rebase origin main
+          git push origin HEAD:main
 
   linux-x64-gcc:
     name: Linux x64 (GCC)
