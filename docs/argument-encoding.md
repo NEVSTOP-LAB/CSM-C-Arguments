@@ -155,7 +155,7 @@ MassData 参数只保存数据在环形缓冲区中的位置、长度与可选�
   与当前缓存容量。
 
 > [!NOTE]
-> 本库直接静态链接 vendored 的 `csm_massdata` 共享核心（ABI v2，见
+> 本库动态链接随仓分发的 `csm_massdata` 共享库（ABI v2，见
 > `src/third_party/csm_massdata/`），与 LabVIEW / C# / Python 共享同一份区域。C 侧不提供
 > 进程内环形缓冲区回退，也不读取 `CSM_MASSDATA_BACKEND` 环境变量；共享核心返回失败时
 > 统一映射为 `CSM_ARG_ERROR_FORMAT`，并在 `csm_arg_last_error()` 消息中注明核心状态名与

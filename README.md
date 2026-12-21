@@ -5,8 +5,8 @@ CSM（Communicable State Machine）参数字符串的 C 语言编解码实现，
 
 CSM 中所有参数与返回值都以字符串承载，背后可以是任意 LabVIEW 数据类型。本库使用 C11
 提供与 LabVIEW 侧一致的编解码能力：既能把 C 值编码成 CSM 参数字符串，也能把 LabVIEW
-产生的参数字符串还原为 C 值。库以动态库导出 C 接口，MassData 直接静态链接随仓分发的
-`csm_massdata` 共享核心，与 LabVIEW / C# / Python 读写同一份共享缓冲区。
+产生的参数字符串还原为 C 值。库以动态库导出 C 接口，MassData 动态链接随仓分发的
+`csm_massdata` 库，与 LabVIEW / C# / Python 读写同一份共享缓冲区。
 
 ## 支持范围
 
@@ -34,8 +34,8 @@ Refnum（`0x70`）与 `uint64` 枚举（`0x18`）可以在本库内编解码，�
 > [!NOTE]
 > `MassData` 的载荷是 LabVIEW 扁平化后的数据字节，`DataType` 只是可选类型标签，共享核心
 > 不解释载荷内容。一维数组以 4 字节大端 U32 元素数（array Size）开头，后接大端元素；
-> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库直接链接
-> `src/third_party/csm_massdata/` 中的共享核心源码（ABI v2），与 LabVIEW / C# / Python
+> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库动态链接
+> `src/third_party/csm_massdata/` 中的共享库（ABI v2），与 LabVIEW / C# / Python
 > 共享同一份区域；默认缓存容量 `50000000` 字节，上限 `1073741824` 字节。C 库只提供共享
 > 核心路径，不提供进程内回退，也不读取 `CSM_MASSDATA_BACKEND`。
 
@@ -337,7 +337,7 @@ variant 编解码入口，见 [`docs/c-api.md`](docs/c-api.md)。
 - **时间格式串支持常用指令子集**：支持常用 `strftime` / `strptime` 指令（`%Y`、`%y`、
   `%m`、`%d`、`%H`、`%I`、`%M`、`%S`、`%f`、`%p`、`%j`、`%a`、`%A`、`%b`、`%B`、
   `%z`、`%Z`、`%%` 等），无时区信息的自定义格式文本按本机时区解释与写出。
-- **MassData 只链接共享核心**：直接静态链接 vendored 的 `csm_massdata` 核心（ABI v2），
+- **MassData 只链接共享核心**：动态链接随仓分发的 `csm_massdata` 库（ABI v2），
   与 LabVIEW / C# / Python 共享区域；不提供 Python 的 `CSM_MASSDATA_BACKEND` 环境变量与
   进程内环形缓冲区回退。
 - **无符号整数类型推导**：`csm_arg_type_infer()` 对无符号整数推导为 `U32`（值不超过
@@ -366,20 +366,19 @@ CI 上传的共享库按较低的系统基线构建，并在构建阶段自动�
 
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
 | --- | --- | --- | --- |
-| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`（均为系统库） |
-| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | `KERNEL32.dll`、`msvcrt.dll`（系统自带；不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`） |
+| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libcsm_massdata.x64.so.1` 及系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
+| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 对应架构的 `csm_massdata.*.dll`、系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
 
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
   编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
-  `scripts/check_linux_runtime_deps.sh <库>` 限制 `NEEDED` 只能是上表系统库。
+  `scripts/check_linux_runtime_deps.sh <库>` 限制 `NEEDED` 为上表依赖。
 - Windows 产物用 w64devkit MinGW 构建并静态链接 libgcc，PE 子系统/OS 版本固定为 6.00；
   `scripts/check_windows_runtime_deps.ps1 -Path <dll...>` 检查导入表与 PE 版本。
 - 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 > [!NOTE]
-> 本仓库不提交预编译二进制；兼容性检查作用于 CI 上传的产物（以及按同样命令本地构建的
-> 产物）。`CSM-C-Arguments` 的 MassData 部分直接链接随源码编译的共享核心，因此与其保持一致
-> 的 glibc 2.17 / Windows 系统库基线即可与 LabVIEW、C#、Python 共享区域。
+> 本仓库包含上游 MassData 预编译库。运行时需同时部署匹配架构的 MassData 库与
+> `csm_arguments` 库；构建和安装时会复制对应依赖，CI 也将其包含在产物中。
 
 ## 构建与测试
 
@@ -412,7 +411,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/variant.h` | variant 二进制 TD、blob、数据区与路径编解码 |
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
-| `src/third_party/csm_massdata/` | vendored 的 MassData 共享核心源码与许可 |
+| `src/third_party/csm_massdata/` | MassData 头文件、各平台预编译库与许可 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本与测试构造器 |
 | `tools/` | LabVIEW 样本导出脚本与 MassData 核心更新脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |

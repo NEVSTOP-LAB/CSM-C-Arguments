@@ -56,16 +56,18 @@ jobs:
         run: ctest --test-dir build/linux-x64 --output-on-failure
 
       - name: Check glibc symbol baseline
-        run: bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
+        run: bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
 
       - name: Check runtime dependencies
-        run: bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+        run: bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
 
       - name: Archive shared library
         uses: actions/upload-artifact@v4
         with:
           name: csm-arguments-linux-x64
-          path: build/linux-x64/bin/libcsm_arguments.*.so*
+          path: |
+            build/linux-x64/bin/libcsm_arguments.*.so*
+            build/linux-x64/bin/libcsm_massdata.*.so.1
           if-no-files-found: error
 
   linux-x64-gcc:

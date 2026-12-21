@@ -53,11 +53,11 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 共享库会被 LabVIEW、Python、C# 等第三方进程直接加载，交付前按目标基线构建并检查：
 
 ```bash
-# Linux x64：glibc 2.17 符号基线 + 仅系统库依赖（Zig 构建方式见 docs/development.md）
-bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
-bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+# Linux x64：检查两个共享库的 glibc 和运行时依赖
+bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
+bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
 
-# Windows：仅系统 DLL 导入 + PE 子系统/OS 6.00
+# Windows：检查两个 DLL 的导入表和 PE 子系统/OS 6.00
 ./scripts/check_windows_runtime_deps.ps1 -Path build/windows-x64/bin/*.dll
 ```
 
@@ -129,17 +129,16 @@ python tools/export_labview_samples.py --reference <参考仓库检出目录> --
    `test_interop_samples` 与 `test_type_coverage`）。
 3. 将生成文件与必要的测试/文档修改一起提交。
 
-## 更新 vendored csm_massdata 核心
+## 更新 MassData 二进制
 
 共享核心来自 `NEVSTOP-LAB/CSM-MassData-Parameter-Support`，使用脚本更新，不手工粘贴：
 
 ```bash
-python tools/update_massdata_core.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
+python tools/update_massdata_binaries.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
 ```
 
-脚本从 `codeload.github.com` 下载 `<ref>` 的源码包，复制 `core/src/csm_massdata.c`、
-`core/include/csm_massdata.h` 与 `LICENSE` 到 `src/third_party/csm_massdata/`，并重写该目录
-`README.md` 记录来源、分支与解析到的 commit。更新后：
+脚本从 `codeload.github.com` 下载 `<ref>` 对应提交的归档，校验并导入头文件、各平台库和
+许可。定时工作流会检查上游、运行测试并创建或更新 PR。更新后：
 
 1. 核对 `csm_massdata.h` 的 `CSM_MASSDATA_ABI_VERSION` 仍为 2，并检查核心状态码/参数上限
    是否有变化。

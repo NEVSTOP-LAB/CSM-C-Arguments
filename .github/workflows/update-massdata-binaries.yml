@@ -1,0 +1,88 @@
+name: Update MassData Binaries
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: update-massdata-binaries
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: write
+  pull-requests: write
+
+env:
+  UPSTREAM_REPO: NEVSTOP-LAB/CSM-MassData-Parameter-Support
+  UPSTREAM_REF: Dev_2026Q4
+  UPDATE_BRANCH: chore/update-massdata-binaries
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 测试更新器
+        run: python3 -m unittest discover -s tools -p 'test_update_massdata_binaries.py'
+
+      - name: 检查上游库文件
+        id: update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          reference=HEAD
+          if [ "$(gh pr list --head "$UPDATE_BRANCH" --state open --json number --jq 'length')" -gt 0 ]; then
+            git fetch origin "$UPDATE_BRANCH"
+            reference=origin/$UPDATE_BRANCH
+          fi
+          python3 tools/update_massdata_binaries.py --repo "$UPSTREAM_REPO" --ref "$UPSTREAM_REF" --reference "$reference"
+
+      - name: 更新版本并测试
+        if: steps.update.outputs.changed == 'true'
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          path = pathlib.Path('CMakeLists.txt')
+          text = path.read_text(encoding='utf-8')
+          def increment(match):
+              return match.group(1) + str(int(match.group(2)) + 1)
+          text, count = re.subn(r'(project\(csm_arguments VERSION \d+\.\d+\.)(\d+)', increment, text, count=1)
+          if count != 1:
+              raise SystemExit('无法更新项目版本')
+          path.write_text(text, encoding='utf-8')
+          PY
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+
+      - name: 提交并创建或更新 PR
+        if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_COMMIT: ${{ steps.update.outputs.commit }}
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B "$UPDATE_BRANCH"
+          git add CMakeLists.txt src/third_party/csm_massdata
+          git commit -m 'chore: 更新 MassData 二进制'
+          if git ls-remote --exit-code --heads origin "$UPDATE_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$UPDATE_BRANCH"
+            git push --force-with-lease="refs/heads/$UPDATE_BRANCH:$(git rev-parse origin/$UPDATE_BRANCH)" origin "HEAD:refs/heads/$UPDATE_BRANCH"
+          else
+            git push origin "HEAD:refs/heads/$UPDATE_BRANCH"
+          fi
+          printf '同步 %s 的 %s 分支，提交 `%s` 的头文件及四个平台的库文件。\n\n已运行 Linux 构建和测试。\n' "$UPSTREAM_REPO" "$UPSTREAM_REF" "$UPSTREAM_COMMIT" > "$RUNNER_TEMP/pr-body.md"
+          number=$(gh pr list --head "$UPDATE_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -z "$number" ]; then
+            gh pr create --base main --head "$UPDATE_BRANCH" --title 'chore: 更新 MassData 二进制' --body-file "$RUNNER_TEMP/pr-body.md"
+          else
+            gh pr edit "$number" --title 'chore: 更新 MassData 二进制' --body-file "$RUNNER_TEMP/pr-body.md"
+          fi
+          gh workflow run CI --ref "$UPDATE_BRANCH"

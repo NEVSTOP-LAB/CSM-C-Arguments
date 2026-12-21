@@ -14,8 +14,7 @@ foreach(test_target IN LISTS CSM_ARGUMENTS_TEST_TARGETS)
   target_link_libraries(${test_target} PRIVATE csm_arguments)
   target_include_directories(${test_target} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}
-    ${CMAKE_SOURCE_DIR}/src
-    ${CMAKE_SOURCE_DIR}/src/third_party/csm_massdata)
+    ${CMAKE_SOURCE_DIR}/src)
   if(NOT WIN32)
     target_link_libraries(${test_target} PRIVATE m Threads::Threads)
   endif()
