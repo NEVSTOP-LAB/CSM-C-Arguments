@@ -68,18 +68,13 @@ jobs:
         if: matrix.platform == 'windows'
 
       - name: Configure Linux
-        if: matrix.platform == 'linux'
+        if: matrix.name == 'linux-x64'
         shell: bash
         run: |
-          if [ '${{ matrix.name }}' = 'linux-x64' ]; then
-            chmod +x scripts/zig-cc.sh
-            cmake -S . -B 'build/${{ matrix.name }}' -G 'Unix Makefiles' \
-              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
-              -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
-          else
-            cmake -S . -B 'build/${{ matrix.name }}' -G 'Unix Makefiles' \
-              -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          fi
+          chmod +x scripts/zig-cc.sh
+          cmake -S . -B 'build/${{ matrix.name }}' -G 'Unix Makefiles' \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON \
+            -DCMAKE_C_COMPILER="$GITHUB_WORKSPACE/scripts/zig-cc.sh"
 
       - name: Configure Windows
         if: matrix.platform == 'windows'
@@ -92,37 +87,51 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'cmake configure failed' }
 
       - name: Build Linux
-        if: matrix.platform == 'linux'
+        if: matrix.name == 'linux-x64'
         run: cmake --build build/${{ matrix.name }} --parallel
 
       - name: Test Linux
-        if: matrix.platform == 'linux'
+        if: matrix.name == 'linux-x64'
         run: ctest --test-dir build/${{ matrix.name }} --output-on-failure
 
-      - name: Check Linux library compatibility
-        if: matrix.platform == 'linux'
+      - name: Check Linux x64 library compatibility
+        if: matrix.name == 'linux-x64'
         shell: bash
         run: |
           bash scripts/check_linux_glibc.sh 2.17 \
-            lib/libcsm_arguments.${{ matrix.arch }}.so* \
-            lib/libcsm_massdata.${{ matrix.arch }}.so.1
-          if [ '${{ matrix.arch }}' = 'arm64' ]; then
-            allowed='libc.so.6 libm.so.6 libpthread.so.0 ld-linux-aarch64.so.1 libcsm_massdata.arm64.so.1'
-            libraries=(lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1)
-            for library in "${libraries[@]}"; do
-              needed="$(readelf -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
-              printf '%s: NEEDED %s\n' "$library" "$(printf '%s' "$needed" | tr '\n' ' ')"
-              for item in $needed; do
-                case " $allowed " in
-                  *" $item "*) ;;
-                  *) echo "ERROR: $library needs disallowed dependency: $item" >&2; exit 1 ;;
-                esac
-              done
+            lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
+          bash scripts/check_linux_runtime_deps.sh \
+            lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
+
+      - name: Build, test and check Linux ARM64 (manylinux2014)
+        if: matrix.name == 'linux-arm64'
+        shell: bash
+        run: |
+          docker run --rm \
+            -v "$GITHUB_WORKSPACE:/workspace" -w /workspace \
+            -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            quay.io/pypa/manylinux2014_aarch64 bash -s <<'SCRIPT'
+          set -euo pipefail
+          cmake -S . -B build/linux-arm64 -G 'Unix Makefiles' \
+            -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build/linux-arm64 --parallel
+          ctest --test-dir build/linux-arm64 --output-on-failure
+          bash scripts/check_linux_glibc.sh 2.17 \
+            lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1
+
+          allowed='libc.so.6 libm.so.6 libpthread.so.0 ld-linux-aarch64.so.1 libcsm_massdata.arm64.so.1'
+          for library in lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1; do
+            needed="$(readelf -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
+            printf '%s: NEEDED %s\n' "$library" "$(printf '%s' "$needed" | tr '\n' ' ')"
+            for item in $needed; do
+              case " $allowed " in
+                *" $item "*) ;;
+                *) echo "ERROR: $library needs disallowed dependency: $item" >&2; exit 1 ;;
+              esac
             done
-          else
-            bash scripts/check_linux_runtime_deps.sh \
-              lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
-          fi
+          done
+          chown -R "$HOST_UID:$HOST_GID" build/linux-arm64 lib
+          SCRIPT
 
       - name: Build and test Windows
         if: matrix.platform == 'windows'
