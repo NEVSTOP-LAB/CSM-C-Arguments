@@ -357,7 +357,9 @@ csm_arg_str_view_t csm_arg__trim_left(csm_arg_str_view_t text)
     while (start < text.len && csm_arg__ascii_is_space((unsigned char)text.data[start])) {
         ++start;
     }
-    text.data += start;
+    if (start != 0u) {
+        text.data += start;
+    }
     text.len -= start;
     return text;
 }
