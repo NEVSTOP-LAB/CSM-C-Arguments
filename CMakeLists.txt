@@ -91,7 +91,16 @@ add_custom_target(csm_massdata_runtime
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CSM_ARGUMENTS_RUNTIME_DIR}"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
     "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" "${CSM_ARGUMENTS_RUNTIME_DIR}")
-add_dependencies(csm_arguments csm_massdata_runtime)
+add_custom_target(csm_massdata_package
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/lib"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" "${CMAKE_CURRENT_SOURCE_DIR}/lib")
+add_dependencies(csm_arguments csm_massdata_runtime csm_massdata_package)
+add_custom_command(TARGET csm_arguments POST_BUILD
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "$<TARGET_FILE:csm_arguments>" "${CMAKE_CURRENT_SOURCE_DIR}/lib"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "$<TARGET_LINKER_FILE:csm_arguments>" "${CMAKE_CURRENT_SOURCE_DIR}/lib")
 if(NOT WIN32)
   target_link_libraries(csm_arguments PRIVATE m)
   target_link_options(csm_arguments PRIVATE -Wl,-z,nodelete)

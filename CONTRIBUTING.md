@@ -54,11 +54,11 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 
 ```bash
 # Linux x64：检查两个共享库的 glibc 和运行时依赖
-bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
-bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
+bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
+bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
 
 # Windows：检查两个 DLL 的导入表和 PE 子系统/OS 6.00
-./scripts/check_windows_runtime_deps.ps1 -Path build/windows-x64/bin/*.dll
+./scripts/check_windows_runtime_deps.ps1 -Path lib/*.dll
 ```
 
 ## 代码与文档约定

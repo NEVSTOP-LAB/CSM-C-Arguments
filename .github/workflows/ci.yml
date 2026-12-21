@@ -56,18 +56,18 @@ jobs:
         run: ctest --test-dir build/linux-x64 --output-on-failure
 
       - name: Check glibc symbol baseline
-        run: bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
+        run: bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
 
       - name: Check runtime dependencies
-        run: bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
+        run: bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
 
       - name: Archive shared library
         uses: actions/upload-artifact@v4
         with:
           name: csm-arguments-linux-x64
           path: |
-            build/linux-x64/bin/libcsm_arguments.*.so*
-            build/linux-x64/bin/libcsm_massdata.*.so.1
+            lib/libcsm_arguments.*.so*
+            lib/libcsm_massdata.*.so.1
           if-no-files-found: error
 
   linux-x64-gcc:
@@ -138,7 +138,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $libraries = @(Get-ChildItem build/windows-x64/bin -Filter *.dll | Select-Object -ExpandProperty FullName)
+          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
           if ($libraries.Count -eq 0) { throw 'no DLL found' }
           & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
           if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
@@ -148,8 +148,8 @@ jobs:
         with:
           name: csm-arguments-windows-x64
           path: |
-            build/windows-x64/bin/*.dll
-            build/windows-x64/lib/*.dll.a
+            lib/*.dll
+            lib/*.dll.a
           if-no-files-found: error
 
   windows-x86:
@@ -178,7 +178,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $libraries = @(Get-ChildItem build/windows-x86/bin -Filter *.dll | Select-Object -ExpandProperty FullName)
+          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
           if ($libraries.Count -eq 0) { throw 'no DLL found' }
           & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
           if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }
@@ -188,6 +188,6 @@ jobs:
         with:
           name: csm-arguments-windows-x86
           path: |
-            build/windows-x86/bin/*.dll
-            build/windows-x86/lib/*.dll.a
+            lib/*.dll
+            lib/*.dll.a
           if-no-files-found: error

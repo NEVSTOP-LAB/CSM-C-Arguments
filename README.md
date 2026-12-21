@@ -391,8 +391,9 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-生成物位于 `build/bin`（`csm_arguments` 动态库与各测试可执行文件）与 `build/lib`
-（Windows 导入库）。测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
+构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
+可分发的 `csm_arguments` 动态库、导入库及匹配的 MassData 运行库会复制到仓库根目录
+`lib/`。测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 ## 文件布局
