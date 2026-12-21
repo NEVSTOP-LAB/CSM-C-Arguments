@@ -136,7 +136,7 @@ CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设�
 | `build-test` / `linux-arm64` | `ubuntu-24.04-arm` | `quay.io/pypa/manylinux2014_aarch64` 容器内 Unix Makefiles，`Release`，构建目录 `build/linux-arm64` | 全部 CTest；检查两个共享库的 glibc 符号上限与 `NEEDED` 白名单；上传 `lib/*` 为 `csm-arguments-linux-arm64` |
 | `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/*` 为 `csm-arguments-windows-x64` |
 | `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/*` 为 `csm-arguments-windows-x86` |
-| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 分支 push 且 `build-test` 通过后运行 | 下载四个 `csm-arguments-*` artifact，把 `.so`、`.so.1`、`.dll`、`.dll.a` 提交到 `main` 的 `lib/` |
+| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 上 push 或手动触发且 `build-test` 通过后运行 | 下载四个 `csm-arguments-*` artifact，把 `.so`、`.so.1`、`.dll`、`.dll.a` 提交到 `main` 的 `lib/` |
 | `linux-x64-gcc` | `ubuntu-24.04` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
 | `linux-x64-asan-ubsan` | `ubuntu-24.04` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
 
@@ -237,8 +237,8 @@ python tools/update_massdata_binaries.py --ref Dev_2026Q4
 3. 与 `--reference` 指定的 Git 引用比较，默认比较 `HEAD`。
 
 `.github/workflows/update-massdata-binaries.yml` 每日及手动检查 `Dev_2026Q4`，
-有变化时更新版本号、运行 Linux 测试并直接提交到 `main`；该 push 触发的 CI 会在构建
-通过后同步 `lib/`。
+有变化时更新版本号、运行 Linux 测试并直接提交到 `main`，随后触发 `main` 的 CI；
+CI 构建通过后由 `commit-lib` 同步 `lib/`。
 更新后需要：
 
 - 核对 `csm_massdata.h` 中的 `CSM_MASSDATA_ABI_VERSION` 仍为 2（`src/mass_data.c` 与

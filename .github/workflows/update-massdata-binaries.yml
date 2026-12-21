@@ -10,6 +10,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: write
   contents: write
 
 env:
@@ -57,6 +58,8 @@ jobs:
 
       - name: 提交更新
         if: steps.update.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
@@ -67,3 +70,4 @@ jobs:
           git commit -m 'chore: 更新 MassData 二进制'
           git pull --rebase origin main
           git push origin HEAD:main
+          gh workflow run CI --ref main
