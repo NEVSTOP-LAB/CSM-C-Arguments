@@ -393,7 +393,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
 可分发的 `csm_arguments` 动态库与导入库会复制到仓库根目录
-`lib/`。`lib/` 中跟踪 CI 提交到各分支的四平台产物，本地构建会覆盖同名文件。
+`lib/`。`lib/` 中跟踪 CI 提交到 `main` 的四平台产物，本地构建会覆盖同名文件。
 测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
@@ -414,7 +414,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
 | `src/third_party/csm_massdata/` | MassData 共享核心源码（上游 `core/`）、来源记录与许可 |
-| `lib/` | 四平台可分发动态库，由各分支 push 的 CI 提交 |
+| `lib/` | 四平台可分发动态库，由 `main` 的 CI 提交 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本（`tests/samples/`）与测试构造器 |
 | `tools/` | MassData 源码同步脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
