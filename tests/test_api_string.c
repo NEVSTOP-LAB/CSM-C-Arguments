@@ -1379,6 +1379,71 @@ static void test_float_encode(void)
     expect_encode_bool_format_error(0, dbl);
     expect_encode_string_format_error("1.5", dbl);
 
+    /* 可配置精度：尾数小数位数，末尾 0 去掉；科学计数法不受影响 */
+    {
+        static const struct {
+            double value;
+            int precision;
+            const char *expected;
+        } precision_cases[] = {
+            {1.23456789, 6, "1.234568"},
+            {1.23456789, 8, "1.23456789"},
+            {1.23456789, 2, "1.23"},
+            {1.23456789, 0, "1"},
+            {0.3333333333333333, 3, "333.333m"},
+            {1234567.89, 1, "1.2M"},
+            {-2.75, 0, "-3"},
+            {1.5, 32, "1.5"},
+            {NAN, 3, "NaN"},
+            {-INFINITY, 3, "-inf"},
+        };
+        csm_arg_str_t text = {NULL, 0};
+        csm_arg_str_t fallback = {NULL, 0};
+        csm_arg_value_t *value;
+        for (i = 0; i < sizeof(precision_cases) / sizeof(precision_cases[0]); ++i) {
+            value = mk_float(precision_cases[i].value);
+            TEST_OK(csm_arg_convert_float_to_api_string_arguments(
+                value, precision_cases[i].precision, &text));
+            TEST_CHECK_MSG(test_view_eq(view_of_str(&text), precision_cases[i].expected),
+                           "precision %d of %.17g: got %.*s, expected %s",
+                           precision_cases[i].precision, precision_cases[i].value,
+                           (int)text.len, text.data != NULL ? text.data : "",
+                           precision_cases[i].expected);
+            csm_arg_str_free(&text);
+            csm_arg_value_release(value);
+        }
+
+        value = mk_float(1.23456789e300);
+        TEST_OK(csm_arg_convert_float_to_api_string_arguments(value, 1, &text));
+        TEST_OK(do_encode(value, dbl, &fallback));
+        TEST_CHECK(text.len == fallback.len && memcmp(text.data, fallback.data, text.len) == 0);
+        csm_arg_str_free(&text);
+        csm_arg_str_free(&fallback);
+
+        TEST_CHECK(csm_arg_convert_float_to_api_string_arguments(value, -1, &text) ==
+                   CSM_ARG_ERROR_INVALID_ARGUMENT);
+        TEST_CHECK(text.data == NULL && text.len == 0);
+        TEST_CHECK(csm_arg_convert_float_to_api_string_arguments(
+                       value, CSM_ARG_FLOAT_PRECISION_MAX + 1, &text) ==
+                   CSM_ARG_ERROR_INVALID_ARGUMENT);
+        csm_arg_value_release(value);
+
+        /* 缺省精度与通用编码逐条一致 */
+        for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+            value = mk_float(cases[i].value);
+            TEST_OK(csm_arg_convert_float_to_api_string_arguments(
+                value, CSM_ARG_FLOAT_PRECISION_DEFAULT, &text));
+            TEST_CHECK(test_view_eq(view_of_str(&text), cases[i].expected));
+            csm_arg_str_free(&text);
+            csm_arg_value_release(value);
+        }
+
+        value = mk_bool(1);
+        TEST_FORMAT_ERROR(csm_arg_convert_float_to_api_string_arguments(value, 6, &text));
+        csm_arg_value_release(value);
+        TEST_FORMAT_ERROR(csm_arg_convert_float_to_api_string_arguments(NULL, 6, &text));
+    }
+
     csm_arg_type_release(dbl);
 }
 
@@ -1665,10 +1730,83 @@ static void test_timestamp(void)
     expect_decode_timestamp("1900-06-01T12:00:00.250Z", type, NULL,
                             TS_SEC_1900_0601_120000, TS_FRAC_250MS);
 
+    /* 1904 前后的时刻：秒向下取整、小数部分非负，文本往返不变 */
+    expect_decode_timestamp("1903-12-31T23:59:59.500Z", type, NULL, -1,
+                            (uint64_t)1 << 63);
+    {
+        static const char *const moments[] = {
+            "1900-06-01T12:00:00.250Z",
+            "1903-12-31T23:59:59.500Z",
+            "1904-01-01T00:00:00.000Z",
+            "2024-02-29T01:02:03.400Z",
+        };
+        for (i = 0; i < sizeof(moments) / sizeof(moments[0]); ++i) {
+            csm_arg_value_t *decoded = NULL;
+            TEST_OK(do_decode(moments[i], type, NULL, &decoded));
+            if (decoded != NULL) {
+                expect_encode_str(decoded, type, moments[i]);
+                csm_arg_value_release(decoded);
+            }
+        }
+    }
+
     /* 空串取当前时间，忽略原型 */
     expect_decode_timestamp_now("", type, NULL);
     expect_decode_timestamp_now("", type, proto);
     expect_decode_timestamp_now("   ", type, proto);
+
+    /* 自定义格式串：按本地时区（TZ=CST-8）写出 LabVIEW 实测文本，再读回同一时刻 */
+    {
+        static const char *const formats[] = {
+            "%<%Y-%m-%d %H:%M:%S>T",
+            "%<%d/%m/%Y %H:%M:%S>T",
+        };
+        csm_arg_value_t *moment = csm_arg_value_timestamp(TS_SEC_20231011_145433, 0);
+        csm_arg_str_t text = {NULL, 0};
+        TEST_OK(csm_arg_convert_timestamp_to_api_string_arguments(
+            moment, csm_arg_str_view_cstr(formats[0]), &text));
+        TEST_CHECK_MSG(test_view_eq(view_of_str(&text),
+                                    "2023-10-11 22:54:33(%<%Y-%m-%d %H:%M:%S>T)"),
+                       "got %.*s", (int)text.len, text.data != NULL ? text.data : "");
+        csm_arg_str_free(&text);
+        for (i = 0; i < sizeof(formats) / sizeof(formats[0]); ++i) {
+            csm_arg_value_t *decoded = NULL;
+            TEST_OK(csm_arg_convert_timestamp_to_api_string_arguments(
+                moment, csm_arg_str_view_cstr(formats[i]), &text));
+            TEST_OK(do_decode(text.data, type, NULL, &decoded));
+            TEST_CHECK(decoded != NULL &&
+                       csm_arg_value_timestamp_get(decoded) != NULL &&
+                       csm_arg_value_timestamp_get(decoded)->seconds ==
+                           TS_SEC_20231011_145433);
+            csm_arg_value_release(decoded);
+            csm_arg_str_free(&text);
+        }
+
+        /* 空格式串与缺省编码一致；数值秒数等价于时间戳值 */
+        {
+            csm_arg_value_t *seconds = mk_int(TS_SEC_20231011_145433);
+            csm_arg_str_t fallback = {NULL, 0};
+            TEST_OK(csm_arg_convert_timestamp_to_api_string_arguments(
+                seconds, csm_arg_str_view_of(NULL, 0), &text));
+            TEST_OK(do_encode(moment, type, &fallback));
+            TEST_CHECK(text.len == fallback.len &&
+                       memcmp(text.data, fallback.data, text.len) == 0);
+            csm_arg_str_free(&text);
+            csm_arg_str_free(&fallback);
+            csm_arg_value_release(seconds);
+        }
+
+        TEST_FORMAT_ERROR(csm_arg_convert_timestamp_to_api_string_arguments(
+            NULL, csm_arg_str_view_cstr(formats[0]), &text));
+        TEST_CHECK(text.data == NULL && text.len == 0);
+        TEST_CHECK(csm_arg_convert_timestamp_to_api_string_arguments(
+                       moment, csm_arg_str_view_of(NULL, 3), &text) ==
+                   CSM_ARG_ERROR_INVALID_ARGUMENT);
+        TEST_CHECK(csm_arg_convert_timestamp_to_api_string_arguments(
+                       moment, csm_arg_str_view_cstr(formats[0]), NULL) ==
+                   CSM_ARG_ERROR_INVALID_ARGUMENT);
+        csm_arg_value_release(moment);
+    }
 
     csm_arg_value_release(proto);
     csm_arg_type_release(type);
@@ -1955,6 +2093,20 @@ static void test_array_validation(void)
     csm_arg_value_release(value);
 
     {
+        static const int64_t cube_values[] = {1, 2, 3, 4};
+        size_t plane;
+        value = csm_arg_value_array();
+        for (plane = 0; plane < 2; ++plane) {
+            csm_arg_value_t *rows = csm_arg_value_array();
+            array_add_owned(rows, make_int_array(&cube_values[plane * 2], 1));
+            array_add_owned(rows, make_int_array(&cube_values[plane * 2 + 1], 1));
+            array_add_owned(value, rows);
+        }
+        expect_encode_format_error(value, arr3);
+        csm_arg_value_release(value);
+    }
+
+    {
         csm_arg_value_t *matrix = make_int_array_2d(single_row, 1, 2);
         expect_encode_str(matrix, arr2, "[1,2]");
         csm_arg_value_release(matrix);
@@ -1964,6 +2116,7 @@ static void test_array_validation(void)
     expect_decode_format_error("[1,2;3]", arr2, NULL);
     expect_decode_format_error("[1,2;3,4]", arr1, NULL);
     expect_decode_format_error("[1,2;3,4]", arr3, NULL);
+    expect_decode_format_error("[[1,2];[3,4]]", arr3, NULL);
 
     csm_arg_type_release(arr1);
     csm_arg_type_release(arr2);

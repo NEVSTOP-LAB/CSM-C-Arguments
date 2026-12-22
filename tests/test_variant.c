@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LV_BLOB_BUFFER 2048
 #define LV_HEX_BUFFER 4096
@@ -868,6 +869,8 @@ static void test_malformed_blobs_are_rejected(void)
 {
     uint8_t raw[512];
     size_t index;
+    clock_t started = clock();
+    double elapsed;
     for (index = 0; index < sizeof(MALFORMED) / sizeof(MALFORMED[0]); ++index) {
         size_t raw_len = decode_sample_hex(MALFORMED[index].hex, raw, sizeof(raw));
         csm_arg_parsed_variant_t parsed;
@@ -886,6 +889,9 @@ static void test_malformed_blobs_are_rejected(void)
         free_decoded(value, type, attributes, attribute_count);
         TEST_FORMAT_ERROR(csm_arg_blob_size(raw, raw_len, 0, &blob_size));
     }
+    /* Huge declared counts must not turn into long loops. */
+    elapsed = (double)(clock() - started) / CLOCKS_PER_SEC;
+    TEST_CHECK_MSG(elapsed < 5.0, "malformed inputs took %.2f s", elapsed);
 }
 
 static void test_every_truncation_is_rejected(void)
@@ -942,6 +948,16 @@ static void test_empty_and_wrong_cookie_are_rejected(void)
     TEST_FORMAT_ERROR(csm_arg_parse_blob(wrong_cookie, sizeof(wrong_cookie), 0, &parsed));
     csm_arg_parsed_variant_free(&parsed);
     TEST_FORMAT_ERROR(csm_arg_blob_size(wrong_cookie, sizeof(wrong_cookie), 0, &blob_size));
+
+    /* Unknown type code 0x99. */
+    {
+        static const uint8_t unknown_td[] = {0x00, 0x04, 0x00, 0x99};
+        csm_arg_type_t *parsed_type = NULL;
+        size_t next_offset = 0;
+        TEST_FORMAT_ERROR(csm_arg_parse_td(unknown_td, sizeof(unknown_td), 0,
+                                           &parsed_type, &next_offset));
+        TEST_CHECK(parsed_type == NULL);
+    }
 }
 
 /* ---- Depth limits and record-table chains ---- */
@@ -1109,6 +1125,218 @@ static void test_nested_variant_depth(void)
     free_decoded(decoded, decoded_type, attributes, attribute_count);
     csm_arg_bytes_free(&blob);
     csm_arg_value_release(one);
+    csm_arg_type_release(i32);
+}
+
+static int decodes_cleanly(const csm_arg_bytes_t *blob)
+{
+    csm_arg_value_t *value = NULL;
+    csm_arg_type_t *type = NULL;
+    csm_arg_decoded_attribute_t *attributes = NULL;
+    size_t attribute_count = 0;
+    csm_arg_status_t status = csm_arg_decode_blob(blob->data, blob->len, 0, &value, &type,
+                                                  &attributes, &attribute_count);
+    free_decoded(value, type, attributes, attribute_count);
+    return status == CSM_ARG_OK;
+}
+
+static void test_build_and_decode_share_depth_limit(void)
+{
+    csm_arg_type_t *i32 = lv_type("i32");
+    csm_arg_value_t *one = csm_arg_value_int(1);
+    csm_arg_bytes_t blob = {NULL, 0};
+    size_t layers = 0;
+
+    /* Wrapping stops exactly when the decoder would reject the result. */
+    TEST_OK(csm_arg_build_blob(one, i32, NULL, 0, &blob));
+    for (;;) {
+        csm_arg_bytes_t wrapped = wrap_variant_api(&blob);
+        if (wrapped.data == NULL) {
+            break;
+        }
+        TEST_CHECK(decodes_cleanly(&wrapped));
+        csm_arg_bytes_free(&blob);
+        blob = wrapped;
+        ++layers;
+        if (layers > 200) {
+            break;
+        }
+    }
+    TEST_CHECK(layers == 64);
+    TEST_CHECK(decodes_cleanly(&blob));
+
+    /* The deepest buildable blob can no longer be attached as an attribute. */
+    {
+        csm_arg_variant_attribute_view_t attribute;
+        csm_arg_bytes_t outer = {NULL, 0};
+        attribute.name = csm_arg_str_view_cstr("deep");
+        attribute.blob.data = blob.data;
+        attribute.blob.len = blob.len;
+        TEST_FORMAT_ERROR(csm_arg_build_blob(one, i32, &attribute, 1, &outer));
+        csm_arg_bytes_free(&outer);
+    }
+
+    /* Attribute blobs must be complete variant blobs. */
+    {
+        static const uint8_t junk[] = {0x01, 0x02, 0x03};
+        csm_arg_variant_attribute_view_t attribute;
+        csm_arg_bytes_t outer = {NULL, 0};
+        attribute.name = csm_arg_str_view_cstr("junk");
+        attribute.blob.data = junk;
+        attribute.blob.len = sizeof(junk);
+        TEST_FORMAT_ERROR(csm_arg_build_blob(one, i32, &attribute, 1, &outer));
+        csm_arg_bytes_free(&outer);
+    }
+    csm_arg_bytes_free(&blob);
+    csm_arg_value_release(one);
+    csm_arg_type_release(i32);
+}
+
+static uint32_t read_u32_be(const uint8_t *p)
+{
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+static void test_record_table_matches_blob(void)
+{
+    size_t index;
+    for (index = 0; index < LV_VARIANT_SAMPLE_COUNT; ++index) {
+        const lv_variant_sample_t *sample = &LV_VARIANT_SAMPLES[index];
+        csm_arg_type_t *type = lv_sample_type(sample->key);
+        uint8_t blob[LV_BLOB_BUFFER];
+        size_t blob_len = decode_sample_hex(sample->blob_hex, blob, sizeof(blob));
+        csm_arg_bytes_t records = {NULL, 0};
+        csm_arg_bytes_t td = {NULL, 0};
+        csm_arg_type_t *root = NULL;
+        size_t record_count = 0;
+        size_t root_index = 99;
+        size_t next_offset = 0;
+        uint32_t declared;
+
+        TEST_CHECK_MSG(type != NULL && blob_len >= 12, "sample %s", sample->key);
+        if (type == NULL || blob_len < 12) {
+            csm_arg_type_release(type);
+            continue;
+        }
+        declared = read_u32_be(blob + 4);
+        TEST_OK(csm_arg_build_record_table(type, &records, &record_count, &root_index));
+        TEST_U64_EQ(record_count, declared);
+        TEST_U64_EQ(root_index, record_count - 1u);
+        TEST_CHECK_MSG(records.len + 12u <= blob_len &&
+                           memcmp(records.data, blob + 8, records.len) == 0,
+                       "sample %s record table differs from blob", sample->key);
+
+        TEST_OK(csm_arg_parse_record_table(blob, blob_len, 8, declared, &root, &next_offset));
+        TEST_U64_EQ(next_offset, 8u + records.len);
+        if (root != NULL) {
+            TEST_OK(csm_arg_build_td(root, &td));
+            TEST_BYTES_HEX_EQ(td.data, td.len, sample->td_hex);
+        }
+        csm_arg_bytes_free(&td);
+        csm_arg_type_release(root);
+        root = NULL;
+
+        TEST_FORMAT_ERROR(csm_arg_parse_record_table(blob, 8u + records.len - 1u, 8, declared,
+                                                     &root, &next_offset));
+        TEST_CHECK(root == NULL && next_offset == 0);
+        csm_arg_bytes_free(&records);
+        csm_arg_type_release(type);
+    }
+}
+
+static void test_record_table_builds_from_records(void)
+{
+    csm_arg_type_t *i32 = csm_arg_type_numeric(CSM_ARG_TYPE_I32);
+    csm_arg_type_t *str = csm_arg_type_string();
+    csm_arg_type_t *a = csm_arg_type_named(i32, csm_arg_str_view_cstr("a"));
+    csm_arg_type_t *b = csm_arg_type_named(str, csm_arg_str_view_cstr("b"));
+    csm_arg_field_t fields[2];
+    csm_arg_type_t *cluster;
+    csm_arg_type_t *array;
+    csm_arg_bytes_t table = {NULL, 0};
+    csm_arg_bytes_t rec = {NULL, 0};
+    csm_arg_type_t *root = NULL;
+    uint8_t joined[256];
+    size_t joined_len = 0;
+    size_t record_count = 0;
+    size_t next_offset = 0;
+    static const uint16_t cluster_children[] = {0, 1};
+    static const uint16_t array_child[] = {2};
+    static const uint16_t forward_child[] = {1};
+
+    fields[0].name = csm_arg_str_view_cstr("a");
+    fields[0].type = i32;
+    fields[1].name = csm_arg_str_view_cstr("b");
+    fields[1].type = str;
+    cluster = csm_arg_type_cluster(fields, 2);
+    array = csm_arg_type_array(cluster, 1);
+    TEST_CHECK(a != NULL && b != NULL && cluster != NULL && array != NULL);
+
+    TEST_OK(csm_arg_build_record_table(array, &table, &record_count, NULL));
+    TEST_U64_EQ(record_count, 4);
+
+#define APPEND_RECORD(expr)                                                        \
+    do {                                                                           \
+        TEST_OK(expr);                                                             \
+        if (rec.data != NULL && joined_len + rec.len <= sizeof(joined)) {          \
+            memcpy(joined + joined_len, rec.data, rec.len);                        \
+            joined_len += rec.len;                                                 \
+        }                                                                          \
+        csm_arg_bytes_free(&rec);                                                  \
+    } while (0)
+    APPEND_RECORD(csm_arg_build_record(a, NULL, 0, &rec));
+    APPEND_RECORD(csm_arg_build_record(b, NULL, 0, &rec));
+    APPEND_RECORD(csm_arg_build_record(cluster, cluster_children, 2, &rec));
+    APPEND_RECORD(csm_arg_build_record(array, array_child, 1, &rec));
+#undef APPEND_RECORD
+    TEST_CHECK(joined_len == table.len && memcmp(joined, table.data, table.len) == 0);
+
+    TEST_OK(csm_arg_parse_record_table(table.data, table.len, 0, 4, &root, NULL));
+    TEST_CHECK(root != NULL && csm_arg_type_code(root) == CSM_ARG_TYPE_ARRAY);
+    if (root != NULL) {
+        const csm_arg_type_t *element = csm_arg_type_element(root);
+        TEST_CHECK(element != NULL && csm_arg_type_field_count(element) == 2);
+        if (element != NULL) {
+            TEST_STR_EQ(csm_arg_type_field_name(element, 1), "b");
+        }
+    }
+    csm_arg_type_release(root);
+    root = NULL;
+
+    /* Fewer records parse as the sub-tree rooted at the last one. */
+    TEST_OK(csm_arg_parse_record_table(table.data, table.len, 0, 3, &root, &next_offset));
+    TEST_CHECK(root != NULL && csm_arg_type_code(root) == CSM_ARG_TYPE_CLUSTER);
+    csm_arg_type_release(root);
+    root = NULL;
+
+    TEST_FORMAT_ERROR(csm_arg_parse_record_table(table.data, table.len, 0, 0, &root, NULL));
+    TEST_FORMAT_ERROR(csm_arg_parse_record_table(table.data, table.len, 0, 5, &root, NULL));
+    TEST_FORMAT_ERROR(
+        csm_arg_parse_record_table(table.data, table.len, 0, 0xFFFFFFFFu, &root, NULL));
+    TEST_ERROR(csm_arg_parse_record_table(table.data, table.len, 0, 4, NULL, NULL));
+    TEST_ERROR(csm_arg_parse_record_table(NULL, 4, 0, 1, &root, NULL));
+    TEST_CHECK(root == NULL);
+
+    /* A record that refers to itself or a later record breaks post-order. */
+    TEST_OK(csm_arg_build_record(array, forward_child, 1, &rec));
+    TEST_FORMAT_ERROR(csm_arg_parse_record_table(rec.data, rec.len, 0, 1, &root, NULL));
+    csm_arg_bytes_free(&rec);
+
+    TEST_FORMAT_ERROR(csm_arg_build_record(array, NULL, 0, &rec));
+    TEST_FORMAT_ERROR(csm_arg_build_record(cluster, cluster_children, 1, &rec));
+    TEST_FORMAT_ERROR(csm_arg_build_record(i32, array_child, 1, &rec));
+    TEST_ERROR(csm_arg_build_record(array, NULL, 1, &rec));
+    TEST_ERROR(csm_arg_build_record(NULL, NULL, 0, &rec));
+    TEST_ERROR(csm_arg_build_record_table(array, NULL, &record_count, NULL));
+    TEST_ERROR(csm_arg_build_record_table(array, &rec, NULL, NULL));
+    TEST_CHECK(rec.data == NULL && rec.len == 0);
+
+    csm_arg_bytes_free(&table);
+    csm_arg_type_release(array);
+    csm_arg_type_release(cluster);
+    csm_arg_type_release(b);
+    csm_arg_type_release(a);
+    csm_arg_type_release(str);
     csm_arg_type_release(i32);
 }
 
@@ -1637,6 +1865,9 @@ int main(void)
     test_empty_and_wrong_cookie_are_rejected();
     test_record_chain_depth_is_limited();
     test_nested_variant_depth();
+    test_build_and_decode_share_depth_limit();
+    test_record_table_matches_blob();
+    test_record_table_builds_from_records();
     test_encoder_refuses_excessive_depth();
     test_trailing_bytes_are_ignored();
     test_review_ragged_and_dimension_mismatch();

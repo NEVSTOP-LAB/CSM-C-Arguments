@@ -147,7 +147,7 @@ static csm_arg_str_view_t api_input_view(csm_arg_str_view_t view)
     return view;
 }
 
-/* Python `_strip_tag`: trim, then keep the text after the last ':' if any. */
+/* Trim, then keep the text after the last ':' if any. */
 static csm_arg_str_view_t api_strip_tag(csm_arg_str_view_t string)
 {
     csm_arg_str_view_t body = csm_arg__trim(string);
@@ -210,8 +210,8 @@ static csm_arg_status_t api_integer_to_value(const api_integer_t *value,
     return CSM_ARG_OK;
 }
 
-/* Normalise BOOL / INT / integral FLOAT the way Python operator.index /
- * int-valued float behaves. Values outside the C 64-bit range are rejected. */
+/* Normalise BOOL / INT / integral FLOAT to an integer. Values outside the
+ * 64-bit range are rejected. */
 static csm_arg_status_t api_integer_from_data(const csm_arg_value_t *value,
                                               api_integer_t *out)
 {
@@ -263,7 +263,7 @@ static csm_arg_status_t api_integer_from_data(const csm_arg_value_t *value,
     }
 }
 
-/* Python int(prototype) for empty text / missing values. */
+/* Convert the prototype to an integer for empty text / missing values. */
 static csm_arg_status_t api_prototype_to_int(const csm_arg_value_t *prototype,
                                              api_integer_t *out)
 {
@@ -539,7 +539,7 @@ static csm_arg_status_t api_integer_decode(csm_arg_str_view_t string,
 static double api_narrow_single(double number)
 {
     /* Values at or above the midpoint between FLT_MAX and 2^128 round to
-     * 2^128 and overflow to +/-inf, matching Python struct.pack(">f"). */
+     * 2^128 and overflow to +/-inf (IEEE 754 round-to-nearest-even). */
     if (isnan(number) || isinf(number)) {
         return number;
     }
@@ -650,7 +650,7 @@ static int api_parse_double_text(const char *data, size_t len, int add_exponent,
     return 1;
 }
 
-/* Python floating.parse: strip tag, parse value; units are ignored. */
+/* Strip the tag and parse the value; units are ignored. */
 static csm_arg_status_t api_floating_parse(csm_arg_str_view_t string, double *out)
 {
     csm_arg_str_view_t body = api_strip_tag(string);
@@ -862,8 +862,10 @@ static csm_arg_status_t api_floating_format_scientific(double number, csm_arg_st
     }
 }
 
-/* Python floating.data_to_api_string(data, precision=6). */
-static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
+/* Encode a floating-point value in engineering notation with a `digits`-decimal
+ * mantissa and an SI suffix. */
+static csm_arg_status_t api_floating_encode_digits(double number, int digits,
+                                                   csm_arg_str_t *out)
 {
     int exponent;
     int index;
@@ -887,7 +889,7 @@ static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
         return api_floating_format_scientific(number, out);
     }
     mantissa = number / pow(10.0, (double)exponent);
-    written = snprintf(buffer, sizeof(buffer), "%.6f", mantissa);
+    written = snprintf(buffer, sizeof(buffer), "%.*f", digits, mantissa);
     if (written < 0) {
         return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "浮点格式化失败");
     }
@@ -903,7 +905,12 @@ static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
     return api_str_out_cstr(out, buffer);
 }
 
-/* Python float(prototype) for empty text. */
+static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
+{
+    return api_floating_encode_digits(number, CSM_ARG_FLOAT_PRECISION_DEFAULT, out);
+}
+
+/* Convert the prototype to a double for empty text. */
 static csm_arg_status_t api_prototype_to_double(const csm_arg_value_t *prototype,
                                                 double *out)
 {
@@ -1406,8 +1413,8 @@ static csm_arg_status_t api_timestamp_to_fields(const csm_arg_timestamp_t *stamp
     return CSM_ARG_OK;
 }
 
-/* Python datatypes.timestamp_of: numeric seconds use floor and round the
- * fractional part to units of 2^-64. */
+/* Numeric seconds use floor and the fractional part is rounded to units of
+ * 2^-64. */
 static csm_arg_status_t api_timestamp_from_seconds_double(double value,
                                                           csm_arg_timestamp_t *out)
 {
@@ -2086,8 +2093,8 @@ static csm_arg_status_t api_parse_with_format(csm_arg_str_view_t text,
     if (have_julian) {
         int64_t jan1;
         int64_t target;
-        /* Python strptime accepts 1..366 regardless of the year's length and
-         * lets a day 366 roll into the next year. */
+        /* 1..366 is accepted regardless of the year's length; day 366 of a
+         * common year rolls into the next year. */
         if (julian < 1 || julian > 366) {
             return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "一年中的第几天超出范围");
         }
@@ -2222,7 +2229,7 @@ csm_arg_status_t api_string__timestamp_encode_format(const csm_arg_value_t *data
     if (status != CSM_ARG_OK) {
         return status;
     }
-    if (format_string.data == NULL) {
+    if (format_string.data == NULL || format_string.len == 0u) {
         return api_timestamp_encode_default(&stamp, out);
     }
     return api_timestamp_encode_local(&stamp, format_string, out);
@@ -2828,7 +2835,7 @@ static int api_re_try_brace(api_re_parser_t *p, unsigned *min_out, unsigned *max
         ++index;
     }
     if (!has_digits) {
-        /* Python accepts "{,n}" and "{,}" as "{0,n}" and "{0,}". */
+        /* "{,n}" and "{,}" are accepted as "{0,n}" and "{0,}". */
         if (index >= p->len || p->data[index] != ',') {
             return 0;
         }
@@ -3998,6 +4005,55 @@ csm_arg_status_t csm_arg_convert_api_string_arguments_to_data(
         }
     }
     return status;
+}
+
+csm_arg_status_t csm_arg_convert_timestamp_to_api_string_arguments(
+    const csm_arg_value_t *data, csm_arg_str_view_t format_string,
+    csm_arg_str_t *argument_string)
+{
+    csm_arg_status_t status;
+
+    if (argument_string == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "字符串输出为空指针");
+    }
+    argument_string->data = NULL;
+    argument_string->len = 0;
+    if (format_string.data == NULL && format_string.len != 0u) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "格式串视图无效");
+    }
+    if (api_string__value_is_none(data)) {
+        return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "需要时间戳，得到 None");
+    }
+    status = api_string__timestamp_encode_format(data, format_string, argument_string);
+    if (status != CSM_ARG_OK) {
+        csm_arg_str_free(argument_string);
+        argument_string->data = NULL;
+        argument_string->len = 0;
+    }
+    return status;
+}
+
+csm_arg_status_t csm_arg_convert_float_to_api_string_arguments(const csm_arg_value_t *data,
+                                                               int precision,
+                                                               csm_arg_str_t *argument_string)
+{
+    double value = 0.0;
+    csm_arg_status_t status;
+
+    if (argument_string == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "字符串输出为空指针");
+    }
+    argument_string->data = NULL;
+    argument_string->len = 0;
+    if (precision < 0 || precision > CSM_ARG_FLOAT_PRECISION_MAX) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "浮点精度 %d 不在 [0, %d] 内",
+                             precision, CSM_ARG_FLOAT_PRECISION_MAX);
+    }
+    status = csm_arg__value_to_double(data, 0, &value);
+    if (status != CSM_ARG_OK) {
+        return status;
+    }
+    return api_floating_encode_digits(value, precision, argument_string);
 }
 
 #ifdef __cplusplus

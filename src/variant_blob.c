@@ -204,7 +204,7 @@ csm_arg_status_t csm_arg__parse_blob_parts(const uint8_t *data, size_t size, siz
 }
 
 /* ---------------------------------------------------------------------------
- * blob_size（Python blob.blob_size）
+ * blob_size
  * ------------------------------------------------------------------------- */
 
 csm_arg_status_t csm_arg__blob_size_at(const uint8_t *data, size_t size, size_t offset,
@@ -260,7 +260,7 @@ csm_arg_status_t csm_arg__blob_size_at(const uint8_t *data, size_t size, size_t 
 }
 
 /* ---------------------------------------------------------------------------
- * decode_blob（Python blob.decode_blob）
+ * decode_blob
  * ------------------------------------------------------------------------- */
 
 static csm_arg_status_t decode_blob_at(const uint8_t *data, size_t size, size_t offset,
@@ -427,6 +427,19 @@ csm_arg_status_t csm_arg_build_blob(const csm_arg_value_t *value, const csm_arg_
         }
         if (attributes[index].name.len > (size_t)UINT32_MAX) {
             return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "属性名过长");
+        }
+        {
+            size_t blob_len = 0u;
+            status = csm_arg__blob_size_at(attributes[index].blob.data,
+                                           attributes[index].blob.len, 0u, 1u, &blob_len);
+            if (status != CSM_ARG_OK) {
+                return status;
+            }
+            if (blob_len != attributes[index].blob.len) {
+                return csm_arg__fail(CSM_ARG_ERROR_FORMAT,
+                                     "属性的 %zu 字节不是一个完整 variant blob",
+                                     attributes[index].blob.len);
+            }
         }
     }
     if (use_type == NULL) {

@@ -1,12 +1,16 @@
 # CSM-C-Arguments
 
-CSM（Communicable State Machine）参数字符串的 C 语言编解码实现，功能对齐
-[CSM-Python-Arguments](https://github.com/NEVSTOP-LAB/CSM-Python-Arguments)。
+CSM（Communicable State Machine）参数字符串的 C 语言核心实现。
 
 CSM 中所有参数与返回值都以字符串承载，背后可以是任意 LabVIEW 数据类型。本库使用 C11
 提供与 LabVIEW 侧一致的编解码能力：既能把 C 值编码成 CSM 参数字符串，也能把 LabVIEW
-产生的参数字符串还原为 C 值。库以动态库导出 C 接口，MassData 动态链接随仓分发的
-`csm_massdata` 库，与 LabVIEW / C# / Python 读写同一份共享缓冲区。
+产生的参数字符串还原为 C 值。库以动态库导出 C 接口；MassData 共享核心以源码编进本库，
+与 LabVIEW 等加载 MassData 共享库的进程读写同一份共享缓冲区。
+
+> [!IMPORTANT]
+> 本库是 CSM 参数编解码的核心实现。其他语言模块不重新实现编码规则，而是封装本库的
+> 动态库（`csm_arguments.<arch>.dll` / `libcsm_arguments.<arch>.so`），以保证各语言的
+> 功能与行为统一。封装约定见 [`docs/wrapper-guide.md`](docs/wrapper-guide.md)。
 
 ## 支持范围
 
@@ -34,10 +38,10 @@ Refnum（`0x70`）与 `uint64` 枚举（`0x18`）可以在本库内编解码，�
 > [!NOTE]
 > `MassData` 的载荷是 LabVIEW 扁平化后的数据字节，`DataType` 只是可选类型标签，共享核心
 > 不解释载荷内容。一维数组以 4 字节大端 U32 元素数（array Size）开头，后接大端元素；
-> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库动态链接
-> `src/third_party/csm_massdata/` 中的共享库（ABI v2），与 LabVIEW / C# / Python
-> 共享同一份区域；默认缓存容量 `50000000` 字节，上限 `1073741824` 字节。C 库只提供共享
-> 核心路径，不提供进程内回退，也不读取 `CSM_MASSDATA_BACKEND`。
+> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库编译
+> `src/third_party/csm_massdata/` 中的共享核心源码（ABI v2），与 LabVIEW 等加载 MassData
+> 共享库的进程共享同一份区域；默认缓存容量 `50000000` 字节，上限 `1073741824` 字节。C 库只提供
+> 共享核心路径，没有进程内回退，也不读取环境变量切换后端。
 
 ## 数据类型对应
 
@@ -305,16 +309,14 @@ VI 的 `error in` / `error out` 由返回码 `csm_arg_status_t` 与 `csm_arg_las
 类型、值与 variant 格式层因 C 没有内置动态类型与异常，另提供显式类型描述符、值对象与
 variant 编解码入口，见 [`docs/c-api.md`](docs/c-api.md)。
 
-## 与 Python 实现的有意差异
+## C 接口约定
 
-本仓库与 [CSM-Python-Arguments](https://github.com/NEVSTOP-LAB/CSM-Python-Arguments)
-共享编码规则与 LabVIEW 实测基线，但受 C 语言与类型系统约束，以下行为是有意差异：
+本库受 C 语言与类型系统约束，对外接口遵循以下约定；各语言封装直接继承这些行为：
 
 - **错误处理没有异常**：C 接口统一返回 `csm_arg_status_t`。所有数据与格式错误返回
-  `CSM_ARG_ERROR_FORMAT`（对应 Python 的 `ArgumentFormatError`），空指针等调用错误返回
-  `CSM_ARG_ERROR_INVALID_ARGUMENT`，分配失败返回 `CSM_ARG_ERROR_NO_MEMORY`，MassData
-  共享核心故障返回 `CSM_ARG_ERROR_FORMAT` 并在消息中注明核心状态；错误详情从
-  `csm_arg_last_error()` 读取。
+  `CSM_ARG_ERROR_FORMAT`，空指针等调用错误返回 `CSM_ARG_ERROR_INVALID_ARGUMENT`，
+  分配失败返回 `CSM_ARG_ERROR_NO_MEMORY`，MassData 共享核心故障返回
+  `CSM_ARG_ERROR_FORMAT` 并在消息中注明核心状态；错误详情从 `csm_arg_last_error()` 读取。
 - **长度限定字节串**：输入是以 `csm_arg_str_view_t` / `csm_arg_bytes_view_t` 表示的
   指针加长度视图，不做 NUL 结尾假设，也可包含内嵌 NUL；输出是调用方拥有的
   `csm_arg_str_t` / `csm_arg_bytes_t`（内容额外以 NUL 结尾但不计入 `len`），用
@@ -324,28 +326,26 @@ variant 编解码入口，见 [`docs/c-api.md`](docs/c-api.md)。
 - **整数为 64 位**：值模型只有有符号 `int64_t` 与无符号 `uint64_t` 两种，用
   `csm_arg_value_is_unsigned()` 区分。API String 整数文本按 64 位范围解析，超出 64 位
   可表示范围的文本与超出无符号 64 位上界的值按 `CSM_ARG_ERROR_FORMAT` 拒绝，`U64`
-  最大值以无符号值承载；这不同于 Python 的任意精度整数。
+  最大值以无符号值承载。
 - **时间戳是 128 位结构**：使用 `csm_arg_timestamp_t`（1904-01-01T00:00:00Z 起算的秒数
-  与 2^-64 秒小数），不使用 Python `datetime`；API String 解码返回 `CSM_ARG_VALUE_TIMESTAMP`
-  值而非 `datetime`；空串取当前时间。
+  与 2^-64 秒小数）；API String 解码返回 `CSM_ARG_VALUE_TIMESTAMP` 值；空串取当前时间。
 - **簇的值模型**：簇用 `CSM_ARG_VALUE_CLUSTER`（可携带字段名）或
-  `CSM_ARG_VALUE_ARRAY`（按位置）表达，没有 Python 的 `NamedTuple` 与 `dict` 之分；
-  解码簇返回带字段名的 `CSM_ARG_VALUE_CLUSTER`。
+  `CSM_ARG_VALUE_ARRAY`（按位置）表达；解码簇返回带字段名的 `CSM_ARG_VALUE_CLUSTER`。
 - **枚举正则匹配为内置子集**：枚举匹配使用库内置的正则子集，支持字面量、`.`、字符类、
   `*` `+` `?` `{m,n}`、分组、分支、锚点与转义；不支持的正则语法按「模式非法」处理，
   回退为不区分大小写的子串匹配。
 - **时间格式串支持常用指令子集**：支持常用 `strftime` / `strptime` 指令（`%Y`、`%y`、
   `%m`、`%d`、`%H`、`%I`、`%M`、`%S`、`%f`、`%p`、`%j`、`%a`、`%A`、`%b`、`%B`、
   `%z`、`%Z`、`%%` 等），无时区信息的自定义格式文本按本机时区解释与写出。
-- **MassData 只链接共享核心**：动态链接随仓分发的 `csm_massdata` 库（ABI v2），
-  与 LabVIEW / C# / Python 共享区域；不提供 Python 的 `CSM_MASSDATA_BACKEND` 环境变量与
-  进程内环形缓冲区回退。
-- **无符号整数类型推导**：`csm_arg_type_infer()` 对无符号整数推导为 `U32`（值不超过
-  `UINT32_MAX`）或 `U64`（超过 `UINT32_MAX`），而 Python 一律推导为 `I32`。
+- **MassData 只走共享核心**：编进本库的 MassData 共享核心（ABI v2）与 LabVIEW 等加载
+  MassData 共享库的进程共享区域；没有进程内环形缓冲区回退，也没有后端
+  切换环境变量。
+- **类型推导规则**：`csm_arg_type_infer()` 对有符号整数推导为 `I32`，对无符号整数推导为
+  `U32`（值不超过 `UINT32_MAX`）或 `U64`（超过 `UINT32_MAX`）。
 
-其余与 Python 参考实现一致的细节（关键字表、SAFESTR 还原只处理关键字与 `%25`、
-ERRSTR 不报错规则、HEXSTR 完整 blob、API String 各类型文本语法、MassData 引用解析与
-缓存语义）见 [`docs/argument-encoding.md`](docs/argument-encoding.md)、
+各编码方案的细节（关键字表、SAFESTR 还原只处理关键字与 `%25`、ERRSTR 不报错规则、
+HEXSTR 完整 blob、API String 各类型文本语法、MassData 引用解析与缓存语义）见
+[`docs/argument-encoding.md`](docs/argument-encoding.md)、
 [`docs/variant-binary-format.md`](docs/variant-binary-format.md) 与
 [`docs/c-api.md`](docs/c-api.md)。
 
@@ -366,8 +366,8 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
 | --- | --- | --- | --- |
-| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libcsm_massdata.x64.so.1` 及系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
-| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 对应架构的 `csm_massdata.*.dll`、系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
+| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | 系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
+| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
 
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
   编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
@@ -377,8 +377,8 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 - 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 > [!NOTE]
-> 本仓库包含上游 MassData 预编译库。运行时需同时部署匹配架构的 MassData 库与
-> `csm_arguments` 库；构建和安装时会复制对应依赖，CI 也将其包含在产物中。
+> MassData 共享核心以源码编进 `csm_arguments`，运行时只需部署本库；`CSM_*` MassData
+> 符号不从本库导出。
 
 ## 构建与测试
 
@@ -392,8 +392,8 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
-可分发的 `csm_arguments` 动态库、导入库及匹配的 MassData 运行库会复制到仓库根目录
-`lib/`。`lib/` 中跟踪 main 分支 CI 提交的四平台产物，本地构建会覆盖同名文件。
+可分发的 `csm_arguments` 动态库与导入库会复制到仓库根目录
+`lib/`。`lib/` 中跟踪 CI 提交到 `main` 的四平台产物，本地构建会覆盖同名文件。
 测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
@@ -413,13 +413,13 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/variant.h` | variant 二进制 TD、blob、数据区与路径编解码 |
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
-| `src/third_party/csm_massdata/` | MassData 头文件、各平台预编译库与许可 |
-| `lib/` | 四平台可分发动态库，由 main 分支 CI 提交 |
-| `tests/` | C 单元测试、边界测试、LabVIEW 实测样本与测试构造器 |
-| `tools/` | LabVIEW 样本导出脚本与 MassData 核心更新脚本 |
+| `src/third_party/csm_massdata/` | MassData 共享核心源码（上游 `core/`）、来源记录与许可 |
+| `lib/` | 四平台可分发动态库，由 `main` 的 CI 提交 |
+| `tests/` | C 单元测试、边界测试、LabVIEW 实测样本（`tests/samples/`）与测试构造器 |
+| `tools/` | MassData 源码同步脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
-| `docs/` | 格式说明、C 接口文档、开发与验证记录 |
-| `.github/workflows/` | CI 构建与测试矩阵、MassData 自动更新 |
+| `docs/` | 格式说明、C 接口文档、多语言封装指南、开发与验证记录 |
+| `.github/workflows/` | CI 构建与测试矩阵、MassData 源码同步 |
 
 ## 文档索引
 
@@ -427,9 +427,10 @@ ctest --test-dir build -C Release --output-on-failure
 | --- | --- |
 | [`docs/argument-encoding.md`](docs/argument-encoding.md) | 编码方案与 CSM API String 文本格式 |
 | [`docs/variant-binary-format.md`](docs/variant-binary-format.md) | LabVIEW variant 二进制结构与 C API 入口 |
-| [`docs/c-api.md`](docs/c-api.md) | C 接口详细说明、所有权、校验清单与 Python 映射 |
+| [`docs/c-api.md`](docs/c-api.md) | C 接口详细说明、所有权、校验清单与 LabVIEW VI 映射 |
+| [`docs/wrapper-guide.md`](docs/wrapper-guide.md) | 其他语言封装动态库的约定：导出、调用、所有权、错误与线程 |
 | [`docs/development.md`](docs/development.md) | 仓库布局、构建、测试矩阵、扩展与核心更新 |
-| [`docs/labview-verification.md`](docs/labview-verification.md) | LabVIEW 实测基线来源、结论与差异 |
+| [`docs/labview-verification.md`](docs/labview-verification.md) | LabVIEW 实测基线、结论与差异 |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | 环境、构建测试、提交约定与扩展流程 |
 
 ## 许可

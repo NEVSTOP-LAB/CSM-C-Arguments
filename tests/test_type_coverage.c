@@ -176,8 +176,8 @@ static int coverage_timestamp_equal(const csm_arg_value_t *left,
     return seconds_a == seconds_b && micros_a == micros_b;
 }
 
-/* Mirrors Python `==` for the round-trip checks: cluster field names are not
- * compared (Python uses tuples), integers compare exactly. */
+/* Equality for the round-trip checks: cluster field names are not compared,
+ * integers compare exactly. */
 static int coverage_value_equal(const csm_arg_value_t *left,
                                 const csm_arg_value_t *right)
 {
@@ -588,7 +588,7 @@ static void test_float_range_round_trip(void)
         csm_arg_str_free(&text);
         csm_arg_value_release(value);
     }
-    /* Specific engineering forms expected by the reference samples. */
+    /* Specific engineering forms expected by the LabVIEW samples. */
     {
         static const struct {
             double value;

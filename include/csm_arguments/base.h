@@ -26,8 +26,8 @@ extern "C" {
 #endif
 
 #define CSM_ARGUMENTS_VERSION_MAJOR 0
-#define CSM_ARGUMENTS_VERSION_MINOR 1
-#define CSM_ARGUMENTS_VERSION_PATCH 0
+#define CSM_ARGUMENTS_VERSION_MINOR 2
+#define CSM_ARGUMENTS_VERSION_PATCH 2
 
 /* Return codes. All data validation failures use CSM_ARG_ERROR_FORMAT. */
 typedef enum csm_arg_status {

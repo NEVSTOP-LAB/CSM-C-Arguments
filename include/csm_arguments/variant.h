@@ -46,6 +46,30 @@ CSM_ARGUMENTS_API csm_arg_status_t csm_arg_parse_td(const uint8_t *data, size_t 
                                                     size_t offset, csm_arg_type_t **type,
                                                     size_t *next_offset);
 
+/* TD record tables: the post-order records stored in a variant blob between
+ * the 8-byte header and the n_roots/links words. Children precede their parent
+ * and the root is the last record (root_index == record_count - 1).
+ * root_index may be NULL. */
+CSM_ARGUMENTS_API csm_arg_status_t csm_arg_build_record_table(const csm_arg_type_t *type,
+                                                              csm_arg_bytes_t *records,
+                                                              size_t *record_count,
+                                                              size_t *root_index);
+/* Parses `record_count` records from `offset` and links them into the root
+ * type (owned by the caller). Every child index must refer to an earlier record.
+ * next_offset may be NULL. */
+CSM_ARGUMENTS_API csm_arg_status_t csm_arg_parse_record_table(const uint8_t *data, size_t size,
+                                                              size_t offset,
+                                                              uint32_t record_count,
+                                                              csm_arg_type_t **root,
+                                                              size_t *next_offset);
+/* One record of a record table. Arrays take exactly one child index (the element
+ * record), clusters one per field; other types take none. `child_indices` may
+ * be NULL when child_count is 0. */
+CSM_ARGUMENTS_API csm_arg_status_t csm_arg_build_record(const csm_arg_type_t *type,
+                                                        const uint16_t *child_indices,
+                                                        size_t child_count,
+                                                        csm_arg_bytes_t *record);
+
 /* Complete variant blobs. `type` may be NULL to infer it from `value`.
  * `attributes` may be NULL when attribute_count is 0. */
 CSM_ARGUMENTS_API csm_arg_status_t csm_arg_build_blob(
@@ -68,7 +92,7 @@ CSM_ARGUMENTS_API csm_arg_status_t csm_arg_split_blob(const uint8_t *data, size_
                                                       size_t offset, csm_arg_type_t **type,
                                                       csm_arg_bytes_view_t *payload);
 
-/* Data area codec (Python lv_variant.encode_data / decode_data). */
+/* Data area codec. */
 CSM_ARGUMENTS_API csm_arg_status_t csm_arg_encode_data(const csm_arg_type_t *type,
                                                        const csm_arg_value_t *value,
                                                        csm_arg_bytes_t *data);

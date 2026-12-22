@@ -39,7 +39,7 @@ static uint64_t saturating_mul_u64(uint64_t left, uint64_t right)
     return left * right;
 }
 
-/* Python bounds.min_data_size */
+/* 类型的最小数据区字节数 */
 size_t csm_arg__min_data_size(const csm_arg_type_t *type)
 {
     uint8_t code;
@@ -91,7 +91,7 @@ size_t csm_arg__min_data_size(const csm_arg_type_t *type)
 }
 
 /* 单精度收窄：有限值按 IEEE 舍入到最近；超过 FLT_MAX 与 2^128 的中点
- * (3.4028235677973366e+38) 时取 ±inf，与 Python `_single` 的结果一致。 */
+ * (3.4028235677973366e+38) 时取 ±inf。 */
 static float narrow_single(double value)
 {
     const double overflow_threshold = 3.4028235677973366e+38;
@@ -107,7 +107,7 @@ static float narrow_single(double value)
     return (float)value;
 }
 
-/* Python 内置 round(float)（无 ndigits）：向最近整数取整，恰好一半时取偶数。
+/* 向最近整数取整，恰好一半时取偶数。
  * 这里的输入非负；x >= 2^53 时本身已是整数。 */
 static double round_half_even(double value)
 {
@@ -128,7 +128,7 @@ static double round_half_even(double value)
 }
 
 /* ---------------------------------------------------------------------------
- * Path 文本 <-> 路径分量（Python data.path_components/components_to_path）
+ * Path 文本 <-> 路径分量
  * ------------------------------------------------------------------------- */
 
 void csm_arg_str_list_free(csm_arg_str_list_t *list)
@@ -319,7 +319,7 @@ csm_arg_status_t csm_arg_components_to_path(const csm_arg_str_view_t *components
 }
 
 /* ---------------------------------------------------------------------------
- * 值 -> 整数（Python data._as_integer）
+ * 值 -> 整数
  * ------------------------------------------------------------------------- */
 
 typedef struct integer_target {
@@ -511,7 +511,7 @@ static csm_arg_status_t write_as_integer(uint8_t code, const csm_arg_value_t *va
 }
 
 /* ---------------------------------------------------------------------------
- * 值 -> 实数 / 复数（Python data._as_real / complex）
+ * 值 -> 实数 / 复数
  * ------------------------------------------------------------------------- */
 
 static csm_arg_status_t write_as_real(uint8_t code, const csm_arg_value_t *value,
@@ -566,7 +566,7 @@ static csm_arg_status_t write_as_complex(uint8_t code, const csm_arg_value_t *va
 }
 
 /* ---------------------------------------------------------------------------
- * 时间戳（Python datatypes.timestamp_of）
+ * 时间戳
  * ------------------------------------------------------------------------- */
 
 static csm_arg_status_t timestamp_from_value(const csm_arg_value_t *value,
@@ -1079,7 +1079,7 @@ static csm_arg_status_t encode_cluster_value(const csm_arg_type_t *type,
             }
             return CSM_ARG_OK;
         }
-        /* 命名匹配（Python dict 语义）：缺字段与未知字段都拒绝。 */
+        /* 命名匹配：缺字段与未知字段都拒绝。 */
         for (index = 0; index < field_count; ++index) {
             csm_arg_str_view_t name = csm_arg_type_field_name(type, index);
             size_t found = 0;
@@ -1224,7 +1224,7 @@ static csm_arg_status_t encode_waveform_value(const csm_arg_type_t *type,
     } else {
         size_t blob_len = 0u;
         status = csm_arg__blob_size_at(waveform->attributes.data, waveform->attributes.len, 0u,
-                                       0u, &blob_len);
+                                       depth + 1u, &blob_len);
         if (status != CSM_ARG_OK) {
             return status;
         }
@@ -1730,7 +1730,7 @@ csm_arg_status_t csm_arg__encode_data_at(const csm_arg_type_t *type, const csm_a
                 return csm_arg__buf_append(out, empty_blob.data, empty_blob.len);
             } else {
                 size_t blob_len = 0u;
-                status = csm_arg__blob_size_at(bytes.data, bytes.len, 0u, 0u, &blob_len);
+                status = csm_arg__blob_size_at(bytes.data, bytes.len, 0u, depth + 1u, &blob_len);
                 if (status != CSM_ARG_OK) {
                     return status;
                 }

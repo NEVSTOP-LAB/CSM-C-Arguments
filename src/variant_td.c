@@ -58,7 +58,7 @@ int csm_arg__fixed_data_size(uint8_t type_code)
 }
 
 /* ---------------------------------------------------------------------------
- * 边界检查（Python bounds）
+ * 边界检查
  * ------------------------------------------------------------------------- */
 
 csm_arg_status_t csm_arg__check_depth(unsigned depth)
@@ -128,7 +128,7 @@ static csm_arg_status_t append_pstring(csm_arg_buf_t *out, csm_arg_str_view_t te
     return csm_arg__buf_append(out, text.data, text.len);
 }
 
-/* 字段名与子类型自身名字不一致时以字段名为准（Python typedef.field_type）。 */
+/* 字段名与子类型自身名字不一致时以字段名为准。 */
 static csm_arg_status_t effective_field_type(csm_arg_str_view_t field_name,
                                              const csm_arg_type_t *ftype,
                                              csm_arg_type_t **out, int *owned)
@@ -154,7 +154,7 @@ static csm_arg_status_t effective_field_type(csm_arg_str_view_t field_name,
     return CSM_ARG_OK;
 }
 
-/* 0x54 在独立 TD 中的内层簇（Python typedef._inner_cluster）。 */
+/* 0x54 在独立 TD 中的内层簇。 */
 static csm_arg_status_t make_inner_cluster(const csm_arg_type_t *waveform_type,
                                            csm_arg_type_t **out)
 {
@@ -938,7 +938,7 @@ done:
 }
 
 /* ---------------------------------------------------------------------------
- * 记录表解析与链接（Python typedef.parse_record_table / _link_records）
+ * 记录表解析与链接
  * ------------------------------------------------------------------------- */
 
 typedef struct td_record_entry {
@@ -1223,4 +1223,111 @@ csm_arg_status_t csm_arg_parse_td(const uint8_t *data, size_t size, size_t offse
         *next_offset = next;
     }
     return CSM_ARG_OK;
+}
+
+csm_arg_status_t csm_arg_build_record_table(const csm_arg_type_t *type, csm_arg_bytes_t *records,
+                                            size_t *record_count, size_t *root_index)
+{
+    csm_arg_buf_t buf;
+    csm_arg_status_t status;
+    uint16_t root = 0u;
+    size_t count = 0u;
+
+    if (records != NULL) {
+        records->data = NULL;
+        records->len = 0;
+    }
+    if (record_count != NULL) {
+        *record_count = 0u;
+    }
+    if (root_index != NULL) {
+        *root_index = 0u;
+    }
+    if (type == NULL || records == NULL || record_count == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT,
+                             "build_record_table 的参数为空指针");
+    }
+    csm_arg__buf_init(&buf);
+    status = csm_arg__build_record_table(type, &buf, &root, &count);
+    if (status == CSM_ARG_OK) {
+        status = csm_arg__bytes_out(records, buf.data, buf.len);
+    }
+    csm_arg__buf_free(&buf);
+    if (status != CSM_ARG_OK) {
+        records->data = NULL;
+        records->len = 0;
+        return status;
+    }
+    *record_count = count;
+    if (root_index != NULL) {
+        *root_index = (size_t)root;
+    }
+    return CSM_ARG_OK;
+}
+
+csm_arg_status_t csm_arg_parse_record_table(const uint8_t *data, size_t size, size_t offset,
+                                            uint32_t record_count, csm_arg_type_t **root,
+                                            size_t *next_offset)
+{
+    csm_arg_status_t status;
+    size_t next = 0u;
+
+    if (root != NULL) {
+        *root = NULL;
+    }
+    if (next_offset != NULL) {
+        *next_offset = 0u;
+    }
+    if (root == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT,
+                             "parse_record_table 的类型输出为空指针");
+    }
+    if (data == NULL && size != 0u) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT,
+                             "parse_record_table 的数据指针为空");
+    }
+    status = csm_arg__parse_record_table(data, size, offset, record_count, root, &next);
+    if (status == CSM_ARG_OK && next_offset != NULL) {
+        *next_offset = next;
+    }
+    return status;
+}
+
+csm_arg_status_t csm_arg_build_record(const csm_arg_type_t *type, const uint16_t *child_indices,
+                                      size_t child_count, csm_arg_bytes_t *record)
+{
+    csm_arg_buf_t buf;
+    csm_arg_status_t status;
+    uint8_t code;
+
+    if (record != NULL) {
+        record->data = NULL;
+        record->len = 0;
+    }
+    if (type == NULL || record == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "build_record 的参数为空指针");
+    }
+    if (child_count != 0u && child_indices == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "build_record 的子记录索引为空指针");
+    }
+    code = csm_arg_type_code(type);
+    if (code == CSM_ARG_TYPE_ARRAY && child_count != 1u) {
+        return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "数组记录需要 1 个子记录索引，得到 %zu 个",
+                             child_count);
+    }
+    if (code != CSM_ARG_TYPE_ARRAY && code != CSM_ARG_TYPE_CLUSTER && child_count != 0u) {
+        return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "类型码 0x%02X 的记录不接受子记录索引",
+                             (unsigned)code);
+    }
+    csm_arg__buf_init(&buf);
+    status = csm_arg__build_td_at(type, 1, child_indices, child_count, &buf, 0u);
+    if (status == CSM_ARG_OK) {
+        status = csm_arg__bytes_out(record, buf.data, buf.len);
+    }
+    csm_arg__buf_free(&buf);
+    if (status != CSM_ARG_OK) {
+        record->data = NULL;
+        record->len = 0;
+    }
+    return status;
 }

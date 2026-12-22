@@ -229,17 +229,17 @@ static void test_safestr_interop_samples(void)
                        "revert bytes mismatch for \"%s\"", item->text);
         csm_arg_str_free(&out);
     }
-    for (index = 0; index < LV_SAFESTR_FROM_PYTHON_COUNT; ++index) {
-        const lv_safestr_from_python_case_t *item = &LV_SAFESTR_FROM_PYTHON[index];
+    for (index = 0; index < LV_SAFESTR_ROUNDTRIP_COUNT; ++index) {
+        const lv_safestr_roundtrip_case_t *item = &LV_SAFESTR_ROUNDTRIP[index];
         csm_arg_str_t written = {NULL, 0};
         csm_arg_str_t origin = {NULL, 0};
         TEST_OK(csm_arg_make_string_arguments_safe(csm_arg_str_view_cstr(item->text),
                                                    item->ignore, &written));
         TEST_CHECK_MSG(lv_view_eq(view_of_str(&written), item->written),
-                       "python safe mismatch for \"%s\"", item->text);
+                       "safe mismatch for \"%s\"", item->text);
         TEST_OK(csm_arg_revert_arguments_safe_string(view_of_str(&written), 1, &origin));
         TEST_CHECK_MSG(lv_view_eq(view_of_str(&origin), item->origin),
-                       "python origin mismatch for \"%s\"", item->text);
+                       "origin mismatch for \"%s\"", item->text);
         if (!starts_with_ci(item->text, "<SAFESTR>")) {
             TEST_CHECK_MSG(lv_view_eq(view_of_str(&origin), item->text),
                            "origin should equal input for \"%s\"", item->text);
@@ -301,8 +301,8 @@ static void test_errstr_interop_samples(void)
                        "argument->error bytes mismatch for \"%s\"", item->argument);
         csm_arg_error_free(&error);
     }
-    for (index = 0; index < LV_ARGUMENT_FROM_PYTHON_COUNT; ++index) {
-        const lv_argument_from_python_case_t *item = &LV_ARGUMENT_FROM_PYTHON[index];
+    for (index = 0; index < LV_ARGUMENT_ERROR_ROUNDTRIP_COUNT; ++index) {
+        const lv_argument_error_roundtrip_case_t *item = &LV_ARGUMENT_ERROR_ROUNDTRIP[index];
         csm_arg_str_t written = {NULL, 0};
         csm_arg_error_t decoded;
         memset(&decoded, 0, sizeof(decoded));
@@ -310,7 +310,7 @@ static void test_errstr_interop_samples(void)
                                                   csm_arg_str_view_cstr(item->source),
                                                   &written));
         TEST_CHECK_MSG(lv_view_eq(view_of_str(&written), item->written),
-                       "python error argument mismatch for (%d,%d,\"%s\")",
+                       "error argument mismatch for (%d,%d,\"%s\")",
                        item->status, item->code, item->source);
         TEST_OK(csm_arg_convert_argument_to_error(view_of_str(&written), &decoded));
         TEST_CHECK_MSG((decoded.status != 0) == (item->decoded_status != 0) &&
@@ -318,14 +318,14 @@ static void test_errstr_interop_samples(void)
                            lv_view_eq(csm_arg_str_view_of(decoded.source.data,
                                                           decoded.source.len),
                                       item->decoded_source),
-                       "python error decode mismatch for \"%s\"", item->written);
+                       "error decode mismatch for \"%s\"", item->written);
         if (item->code != 0) {
             TEST_CHECK_MSG((decoded.status != 0) == (item->status != 0) &&
                                decoded.code == item->code &&
                                lv_view_eq(csm_arg_str_view_of(decoded.source.data,
                                                               decoded.source.len),
                                           item->source),
-                           "python round trip mismatch for \"%s\"", item->written);
+                           "round trip mismatch for \"%s\"", item->written);
         }
         csm_arg_error_free(&decoded);
         csm_arg_str_free(&written);
@@ -406,7 +406,7 @@ static void test_hexstr_interop_samples(void)
         if (type != NULL && value != NULL) {
             if (strcmp(sample->key, "enum_u64") == 0) {
                 /* LabVIEW's variant does not support uint64 enums; its sample
-                 * degenerates to U64. Python (and this library) keep the enum. */
+                 * degenerates to U64. This library keeps the enum. */
                 check_hexstr_local_round_trip(sample->key, type, value);
             } else {
                 csm_arg_str_t encoded = {NULL, 0};
@@ -553,7 +553,7 @@ static const lv_api_string_blob_sample_t *find_api_roundtrip(const char *key)
     return find_api_blob(LV_API_ROUNDTRIP, LV_API_ROUNDTRIP_COUNT, key);
 }
 
-/* Mirrors Python _unwrap: timestamps stay timestamps; bytes are decoded as a
+/* Unwraps a LabVIEW value: timestamps stay timestamps; bytes are decoded as a
  * nested variant blob; arrays/clusters are unwrapped recursively. */
 static csm_arg_value_t *lv_unwrap_value(const csm_arg_value_t *value)
 {
@@ -680,7 +680,7 @@ static int float_close(double left, double right)
     return fabs(left - right) <= 1e-9 * scale;
 }
 
-/* Python: micro = (fraction * 1000000 + 2**63) // 2**64 */
+/* micro = (fraction * 1000000 + 2**63) // 2**64 */
 static uint64_t rounded_microseconds(uint64_t fraction)
 {
     uint64_t high = fraction >> 32;
@@ -715,67 +715,67 @@ static int same_timestamp(const csm_arg_value_t *left, const csm_arg_value_t *ri
     return seconds_a == seconds_b && micros_a == micros_b;
 }
 
-/* Mirrors Python _same(labview_value, python_value). */
+/* Compares a LabVIEW-decoded value with a locally produced value. */
 static int same_value(const csm_arg_value_t *labview_value,
-                      const csm_arg_value_t *python_value)
+                      const csm_arg_value_t *local_value)
 {
     csm_arg_value_kind_t left_kind;
     csm_arg_value_kind_t right_kind;
-    if (labview_value == NULL || python_value == NULL) {
-        return labview_value == python_value;
+    if (labview_value == NULL || local_value == NULL) {
+        return labview_value == local_value;
     }
     left_kind = csm_arg_value_kind(labview_value);
-    right_kind = csm_arg_value_kind(python_value);
+    right_kind = csm_arg_value_kind(local_value);
     if (left_kind == CSM_ARG_VALUE_BOOL || right_kind == CSM_ARG_VALUE_BOOL) {
         return left_kind == CSM_ARG_VALUE_BOOL && right_kind == CSM_ARG_VALUE_BOOL &&
                csm_arg_value_bool_get(labview_value) ==
-                   csm_arg_value_bool_get(python_value);
+                   csm_arg_value_bool_get(local_value);
     }
     if (left_kind == CSM_ARG_VALUE_INT && right_kind == CSM_ARG_VALUE_INT) {
-        return wrapped_integer(labview_value) == wrapped_integer(python_value);
+        return wrapped_integer(labview_value) == wrapped_integer(local_value);
     }
     if (left_kind == CSM_ARG_VALUE_FLOAT && right_kind == CSM_ARG_VALUE_FLOAT) {
         return float_close(csm_arg_value_double(labview_value),
-                           csm_arg_value_double(python_value));
+                           csm_arg_value_double(local_value));
     }
     if (left_kind == CSM_ARG_VALUE_TIMESTAMP &&
         right_kind == CSM_ARG_VALUE_TIMESTAMP) {
-        return same_timestamp(labview_value, python_value);
+        return same_timestamp(labview_value, local_value);
     }
     if (left_kind == CSM_ARG_VALUE_STRING && right_kind == CSM_ARG_VALUE_STRING) {
         csm_arg_str_view_t a = csm_arg_value_string_get(labview_value);
-        csm_arg_str_view_t b = csm_arg_value_string_get(python_value);
+        csm_arg_str_view_t b = csm_arg_value_string_get(local_value);
         return a.len == b.len && (a.len == 0 || memcmp(a.data, b.data, a.len) == 0);
     }
     if (left_kind == CSM_ARG_VALUE_NULL && right_kind == CSM_ARG_VALUE_NULL) {
         return 1;
     }
-    if (value_is_sequence(labview_value) || value_is_sequence(python_value)) {
+    if (value_is_sequence(labview_value) || value_is_sequence(local_value)) {
         size_t count;
         size_t index;
-        if (!value_is_sequence(labview_value) || !value_is_sequence(python_value)) {
+        if (!value_is_sequence(labview_value) || !value_is_sequence(local_value)) {
             return 0;
         }
         count = sequence_count(labview_value);
-        if (count != sequence_count(python_value)) {
+        if (count != sequence_count(local_value)) {
             return 0;
         }
         for (index = 0; index < count; ++index) {
             if (!same_value(sequence_at(labview_value, index),
-                            sequence_at(python_value, index))) {
+                            sequence_at(local_value, index))) {
                 return 0;
             }
         }
         return 1;
     }
-    /* Fallback: Python uses `==` for remaining matching scalar kinds. */
+    /* Fallback: plain equality for the remaining matching scalar kinds. */
     if (left_kind != right_kind) {
         if ((left_kind == CSM_ARG_VALUE_FLOAT && right_kind == CSM_ARG_VALUE_INT) ||
             (left_kind == CSM_ARG_VALUE_INT && right_kind == CSM_ARG_VALUE_FLOAT)) {
             const csm_arg_value_t *float_value =
-                left_kind == CSM_ARG_VALUE_FLOAT ? labview_value : python_value;
+                left_kind == CSM_ARG_VALUE_FLOAT ? labview_value : local_value;
             const csm_arg_value_t *int_value =
-                left_kind == CSM_ARG_VALUE_INT ? labview_value : python_value;
+                left_kind == CSM_ARG_VALUE_INT ? labview_value : local_value;
             if (csm_arg_value_is_unsigned(int_value)) {
                 return (double)csm_arg_value_uint64(int_value) ==
                        csm_arg_value_double(float_value);
@@ -785,7 +785,7 @@ static int same_value(const csm_arg_value_t *labview_value,
         }
         return 0;
     }
-    return lv_value_equal(labview_value, python_value);
+    return lv_value_equal(labview_value, local_value);
 }
 
 /* Decodes a hex-encoded LabVIEW variant blob and unwraps it. */
@@ -917,6 +917,35 @@ static void test_api_float_encode_cases(void)
         csm_arg_value_release(value);
     }
     csm_arg_type_release(dbl);
+}
+
+static void test_api_encode_cases(void)
+{
+    size_t index;
+    for (index = 0; index < LV_API_ENCODE_CASE_COUNT; ++index) {
+        const lv_api_encode_case_t *item = &LV_API_ENCODE_CASES[index];
+        csm_arg_type_t *type = lv_type(item->type_key);
+        csm_arg_value_t *value = lv_value(item->value_key);
+        csm_arg_str_t text = {NULL, 0};
+        csm_arg_value_t *decoded = NULL;
+        TEST_CHECK_MSG(type != NULL && value != NULL, "encode case build %s",
+                       item->value_key);
+        if (type != NULL && value != NULL) {
+            TEST_OK(csm_arg_convert_data_to_api_string_arguments(value, type, &text));
+            TEST_CHECK_MSG(lv_view_eq(view_of_str(&text), item->expected),
+                           "encode case %s -> \"%.*s\", expected \"%s\"", item->value_key,
+                           (int)text.len, text.data ? text.data : "", item->expected);
+            /* The measured text decodes back to the original value. */
+            TEST_OK(csm_arg_convert_api_string_arguments_to_data(
+                csm_arg_str_view_cstr(item->expected), type, value, &decoded));
+            TEST_CHECK_MSG(decoded != NULL && lv_value_equal(decoded, value),
+                           "encode case round trip %s", item->value_key);
+            csm_arg_value_release(decoded);
+            csm_arg_str_free(&text);
+        }
+        csm_arg_value_release(value);
+        csm_arg_type_release(type);
+    }
 }
 
 static void test_api_documented_formats_match_labview(void)
@@ -1121,6 +1150,166 @@ static void test_api_enum_matching(void)
     csm_arg_type_release(enum_type);
 }
 
+/* ---- Corrupted samples ---- */
+
+static char *append_text(const char *text, const char *suffix)
+{
+    size_t length = strlen(text);
+    size_t suffix_length = strlen(suffix);
+    char *joined = (char *)malloc(length + suffix_length + 1);
+    if (joined == NULL) {
+        return NULL;
+    }
+    memcpy(joined, text, length);
+    memcpy(joined + length, suffix, suffix_length + 1);
+    return joined;
+}
+
+/* Copies a hex string with its last byte XORed with 0xFF. */
+static char *corrupt_last_byte_hex(const char *hex)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    size_t length = strlen(hex);
+    char *copy;
+    unsigned long last;
+    if (length < 2) {
+        return NULL;
+    }
+    copy = append_text(hex, "");
+    if (copy == NULL) {
+        return NULL;
+    }
+    last = strtoul(copy + length - 2, NULL, 16) ^ 0xFFUL;
+    copy[length - 2] = digits[(last >> 4) & 0xF];
+    copy[length - 1] = digits[last & 0xF];
+    return copy;
+}
+
+static const char *find_hexstr_encoded(const char *key)
+{
+    size_t index;
+    for (index = 0; index < LV_HEXSTR_ENCODE_COUNT; ++index) {
+        if (strcmp(LV_HEXSTR_ENCODE[index].key, key) == 0) {
+            return LV_HEXSTR_ENCODE[index].encoded;
+        }
+    }
+    return NULL;
+}
+
+static const char *find_hexstr_decode_blob(const char *key)
+{
+    size_t index;
+    for (index = 0; index < LV_HEXSTR_DECODE_COUNT; ++index) {
+        if (strcmp(LV_HEXSTR_DECODE[index].key, key) == 0) {
+            return LV_HEXSTR_DECODE[index].blob_hex;
+        }
+    }
+    return NULL;
+}
+
+/* A modified LabVIEW text or blob no longer decodes to the declared value. */
+static void test_corrupted_samples_are_detected(void)
+{
+    csm_arg_type_t *i32 = lv_type("i32");
+    csm_arg_value_t *one = lv_value("i32");
+    TEST_CHECK(i32 != NULL && one != NULL);
+
+    /* SAFESTR: LabVIEW encoded text plus a trailing "x". */
+    {
+        const lv_safestr_make_case_t *item = &LV_SAFESTR_MAKE_CASES[2];
+        char *corrupted = append_text(item->expected, "x");
+        csm_arg_str_t origin = {NULL, 0};
+        TEST_CHECK(strcmp(item->text, "a,b;c") == 0 && corrupted != NULL);
+        if (corrupted != NULL) {
+            TEST_OK(csm_arg_revert_arguments_safe_string(
+                csm_arg_str_view_cstr(corrupted), 0, &origin));
+            TEST_CHECK(!lv_view_eq(view_of_str(&origin), item->text));
+            csm_arg_str_free(&origin);
+            free(corrupted);
+        }
+    }
+
+    /* ERRSTR: LabVIEW encoded text plus a trailing "x". */
+    {
+        const lv_argument_error_roundtrip_case_t *item = &LV_ARGUMENT_ERROR_ROUNDTRIP[0];
+        char *corrupted = append_text(item->written, "x");
+        csm_arg_error_t decoded;
+        memset(&decoded, 0, sizeof(decoded));
+        TEST_CHECK(corrupted != NULL);
+        if (corrupted != NULL) {
+            TEST_OK(csm_arg_convert_argument_to_error(csm_arg_str_view_cstr(corrupted),
+                                                      &decoded));
+            TEST_CHECK((decoded.status != 0) != (item->decoded_status != 0) ||
+                       decoded.code != item->decoded_code ||
+                       !lv_view_eq(csm_arg_str_view_of(decoded.source.data,
+                                                       decoded.source.len),
+                                   item->decoded_source));
+            csm_arg_error_free(&decoded);
+            free(corrupted);
+        }
+    }
+
+    /* HEXSTR: LabVIEW encoded text plus a trailing "x". */
+    {
+        const char *encoded = find_hexstr_encoded("i32");
+        char *corrupted = encoded != NULL ? append_text(encoded, "x") : NULL;
+        csm_arg_hexstr_result_t result;
+        TEST_CHECK(corrupted != NULL);
+        if (corrupted != NULL && one != NULL) {
+            memset(&result, 0, sizeof(result));
+            if (csm_arg_convert_hexstr_to_data(csm_arg_str_view_cstr(corrupted), 1,
+                                               &result) == CSM_ARG_OK) {
+                TEST_CHECK(result.value == NULL || !lv_value_equal(result.value, one));
+            }
+            csm_arg_hexstr_result_free(&result);
+        }
+        free(corrupted);
+    }
+
+    /* API String: LabVIEW encoded text plus a trailing "x". */
+    {
+        const lv_api_string_encode_sample_t *sample = find_api_encode("i32");
+        char *corrupted = sample != NULL ? append_text(sample->text, "x") : NULL;
+        csm_arg_value_t *decoded = NULL;
+        TEST_CHECK(corrupted != NULL);
+        if (corrupted != NULL && i32 != NULL && one != NULL) {
+            if (csm_arg_convert_api_string_arguments_to_data(
+                    csm_arg_str_view_cstr(corrupted), i32, NULL, &decoded) == CSM_ARG_OK) {
+                TEST_CHECK(decoded == NULL || !lv_value_equal(decoded, one));
+            }
+            csm_arg_value_release(decoded);
+        }
+        free(corrupted);
+    }
+
+    /* HEXSTR: LabVIEW decoded blob with its last byte flipped. */
+    {
+        const char *blob_hex = find_hexstr_decode_blob("i32");
+        char *corrupted = blob_hex != NULL ? corrupt_last_byte_hex(blob_hex) : NULL;
+        csm_arg_value_t *decoded = corrupted != NULL ? decode_labview_blob_hex(corrupted)
+                                                     : NULL;
+        TEST_CHECK(corrupted != NULL);
+        TEST_CHECK(!same_value(decoded, one));
+        csm_arg_value_release(decoded);
+        free(corrupted);
+    }
+
+    /* API String: LabVIEW decoded blob with its last byte flipped. */
+    {
+        const lv_api_string_blob_sample_t *sample = find_api_roundtrip("i32");
+        char *corrupted = sample != NULL ? corrupt_last_byte_hex(sample->blob_hex) : NULL;
+        csm_arg_value_t *decoded = corrupted != NULL ? decode_labview_blob_hex(corrupted)
+                                                     : NULL;
+        TEST_CHECK(corrupted != NULL);
+        TEST_CHECK(!same_value(decoded, one));
+        csm_arg_value_release(decoded);
+        free(corrupted);
+    }
+
+    csm_arg_value_release(one);
+    csm_arg_type_release(i32);
+}
+
 int main(void)
 {
 #if defined(_WIN32)
@@ -1138,8 +1327,10 @@ int main(void)
     test_api_samples_coverage();
     test_api_encode_matches_labview();
     test_api_float_encode_cases();
+    test_api_encode_cases();
     test_api_documented_formats_match_labview();
     test_api_roundtrip_matches_labview();
     test_api_enum_matching();
+    test_corrupted_samples_are_detected();
     return TEST_SUMMARY();
 }

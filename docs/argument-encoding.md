@@ -5,8 +5,8 @@ CSM 中参数与返回值统一以字符串承载。字符串的第一段可以�
 输出文本：输入是 `csm_arg_str_view_t`（指针 + 长度，不要求 NUL 结尾），输出是调用方拥有、
 额外以 NUL 结尾的 `csm_arg_str_t`（NUL 不计入 `len`）。
 
-所有数据与格式校验失败返回 `CSM_ARG_ERROR_FORMAT`（对应 Python 参考实现的
-`ArgumentFormatError`），错误详情从 `csm_arg_last_error()` 读取；空指针等调用错误返回
+所有数据与格式校验失败返回 `CSM_ARG_ERROR_FORMAT`，错误详情从 `csm_arg_last_error()`
+读取；空指针等调用错误返回
 `CSM_ARG_ERROR_INVALID_ARGUMENT`，分配失败返回 `CSM_ARG_ERROR_NO_MEMORY`。C 侧不抛异常。
 
 ## 编码方案
@@ -155,9 +155,9 @@ MassData 参数只保存数据在环形缓冲区中的位置、长度与可选�
   与当前缓存容量。
 
 > [!NOTE]
-> 本库动态链接随仓分发的 `csm_massdata` 共享库（ABI v2，见
-> `src/third_party/csm_massdata/`），与 LabVIEW / C# / Python 共享同一份区域。C 侧不提供
-> 进程内环形缓冲区回退，也不读取 `CSM_MASSDATA_BACKEND` 环境变量；共享核心返回失败时
+> 本库编入 MassData 共享核心源码（ABI v2，见 `src/third_party/csm_massdata/`），与 LabVIEW
+> 等加载 MassData 共享库的进程共享同一份区域。C 侧不提供
+> 进程内环形缓冲区回退，也不读取环境变量切换后端；共享核心返回失败时
 > 统一映射为 `CSM_ARG_ERROR_FORMAT`，并在 `csm_arg_last_error()` 消息中注明核心状态名与
 > 编号。
 
@@ -176,12 +176,13 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
 | Integer（范围） | 解码不校验取值是否落在声明类型的狭窄范围内（如 `256` 配 `U8`、`-1` 配 `U8` 均可解析），与 `Convert API String Arguments to Data` 的实测行为一致；编码会校验并拒绝越界值 |
 | Float | 普通小数、科学计数法、工程数量级后缀 `Y Z E P T G M k m u n p f a z y`、特殊值 `e` `-e` `pi` `-pi` `inf` `+inf` `-inf` `NaN`；不区分大小写 |
 | Float（数量级） | 数量级超出 SI 后缀范围（`y`..`Y`，即 10^-24..10^27）时改用科学计数法（最短往返表示），保证往返不丢值 |
+| Float（精度） | 通用编码的尾数保留 6 位小数并去掉末尾 0；`csm_arg_convert_float_to_api_string_arguments()` 可指定 0..32 位，科学计数法输出不受影响 |
 | Float（范围） | 仅 `SGL` / `DBL`；扩展精度 `EXT` 与带物理单位的数值（`0x19..0x1E`）不在支持范围 |
 | Float（单精度） | `SGL` 的编码与解码都按 IEEE754 收窄到单精度：`1/3` 编码为 `333.333343m`（`DBL` 为 `333.333333m`）、`0.1` 为 `100.000001m`（`DBL` 为 `100m`）；超出单精度范围的取值收窄为 `±inf` |
 | Complex | `a +bi` / `a -bi`（虚部符号前有一个空格，与 LabVIEW 输出一致）；解码同时接受无空格的 `a+bi` / `a-bi`；实部虚部遵循 Float 格式 |
 | Complex（范围） | 仅 `CSG` / `CDB`；扩展精度 `CXT` 与带物理单位的复数不在支持范围 |
 | Complex（单精度） | `CSG` 的实部与虚部各自收窄到单精度，编码与解码都如此（LabVIEW 实测编码逐分量收窄，与 `SGL` 一致） |
-| Timestamp | 编码固定输出缺省 RFC3339（`YYYY-MM-DDTHH:MM:SS.mmmZ`，毫秒精度）；解码接受 RFC3339 或 `TimeStamp_String(Format_String)`，返回 `CSM_ARG_VALUE_TIMESTAMP` 值 |
+| Timestamp | 通用编码输出缺省 RFC3339（`YYYY-MM-DDTHH:MM:SS.mmmZ`，毫秒精度）；`csm_arg_convert_timestamp_to_api_string_arguments()` 按格式串输出 `TimeStamp_String(Format_String)`；解码接受这两种文本，返回 `CSM_ARG_VALUE_TIMESTAMP` 值 |
 | Timestamp（时区） | RFC3339 按自带的偏移解释；带格式串的文本按**本机时区**的墙钟时间解释与写出（与 `Text to Timestamp` 一致，时区取自 CRT，修改 `TZ` 后调用 `_tzset()` / `tzset()`） |
 | Timestamp（精度） | 缺省 RFC3339 只输出毫秒，往返丢失亚毫秒精度；HEXSTR 保留完整的 2^-64 秒 |
 | Timestamp（格式串） | 支持常用 `strftime` / `strptime` 指令子集：`%Y` `%y` `%m` `%d` `%H` `%I` `%M` `%S` `%f` `%p` `%j` `%a` `%A` `%b` `%B` `%z` `%Z` `%%` 等 |
@@ -214,11 +215,11 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
   提供 `prototype` 并从原型推导类型）。空串与缺失元素取 `prototype`，未提供时将各字段/元素
   初始化为类型默认值（Boolean 为 false、数值为 0、字符串为空串、Array 为空数组、Cluster
   递归默认值、Variant 为空 variant blob、Timestamp 为 1904 纪元、Waveform 为默认波形）。
-- 与 Python 实现的差异：整数统一为 64 位，API String 整数文本超出 64 位可表示范围时返回
-  `CSM_ARG_ERROR_FORMAT`；`U64` 最大值以无符号值承载；时间戳解码返回 `csm_arg_timestamp_t`。
+- C 侧整数统一为 64 位：API String 整数文本超出 64 位可表示范围时返回
+  `CSM_ARG_ERROR_FORMAT`，`U64` 最大值以无符号值承载，时间戳解码返回 `csm_arg_timestamp_t`。
 
-与 LabVIEW 实测不一致的地方（C 实现沿用 Python 参考实现及上游文档化的行为，校验更严格；
-详见 `docs/labview-verification.md` 与参考仓库的 `labview/README.md`）：
+与 LabVIEW 实测不一致的地方（C 实现的校验更严格，详见
+[`labview-verification.md`](labview-verification.md)）：
 
 - 非零原型配空串时 LabVIEW 返回类型默认值，C 按原型值返回。
 - 无法解析的标量文本 LabVIEW 返回 0 不报错，C 返回 `CSM_ARG_ERROR_FORMAT`。
@@ -235,7 +236,7 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
 - `CSG` 解码：LabVIEW 的 `Convert API String Arguments to Data(variant).vi` 输出统一重建为
   `CDB`（双精度分量），不保留单精度类型；C 沿用 `SGL` 的解码规则收窄到单精度。
 - `uint64` 枚举在 LabVIEW variant 中不可表达（常量被当作数值）；三维数组 LabVIEW 报
-  `Array Dim > 2`；C 与 Python 一致按类型表处理，三维数组拒绝。
+  `Array Dim > 2`；C 按类型表处理，三维数组拒绝。
 
 ## 类型标记提取
 

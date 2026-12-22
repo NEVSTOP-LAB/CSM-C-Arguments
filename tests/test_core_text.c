@@ -107,6 +107,16 @@ static void test_protocol_split(void)
         expect_split(cases[i].text, cases[i].type, cases[i].body);
     }
 
+    /* 带非空标记时，`<标记>` 与正文可原样拼回输入 */
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+        char joined[128];
+        if (cases[i].type[0] == '\0') {
+            continue;
+        }
+        snprintf(joined, sizeof(joined), "<%s>%s", cases[i].type, cases[i].body);
+        TEST_STR_EQ(sv(joined), cases[i].text);
+    }
+
     {
         csm_arg_str_t type = {NULL, 0};
         csm_arg_str_view_t body = {NULL, 0};
@@ -356,7 +366,7 @@ static int test_starts_with_safestr_ci(const char *text)
     return 1;
 }
 
-static void test_safestr_revert_from_python(void)
+static void test_safestr_make_revert_cases(void)
 {
     static const struct {
         const char *text;
@@ -405,7 +415,7 @@ static void test_safestr_revert_from_python(void)
         TEST_OK(csm_arg_revert_arguments_safe_string(view_of_str(&written), 1,
                                                       &origin));
         TEST_STR_EQ(view_of_str(&origin), cases[i].origin);
-        /* 等价于 Python 的 `not text.upper().startswith("<SAFESTR>")` */
+        /* 非 <SAFESTR> 开头的文本，写出再还原后应与输入一致 */
         if (!test_starts_with_safestr_ci(cases[i].text)) {
             TEST_STR_EQ(view_of_str(&origin), cases[i].text);
         }
@@ -686,6 +696,10 @@ static void test_errorstr_decode_samples(void)
                             cases[i].code, cases[i].source);
     }
 
+    /* 类型标记可省略，标记比较不区分大小写 */
+    expect_error_decode("[Error: -1]plain", 1, -1, "plain");
+    expect_error_decode("<ERRSTR>[Warning: 2]w", 0, 2, "w");
+
     /* 额外空白/换行/制表符与饱和边界 */
     expect_error_decode("\t\r\n", 0, 0, "");
     expect_error_decode("<ErrStr>[Error: 999999999999999999999999999]huge", 1,
@@ -711,7 +725,7 @@ static void test_errorstr_decode_samples(void)
     }
 }
 
-static void test_errorstr_from_python_roundtrip(void)
+static void test_errorstr_encode_decode_roundtrip(void)
 {
     static const struct {
         int status;
@@ -868,14 +882,14 @@ int main(void)
     test_safestr_keyword_table();
     test_safestr_make_samples();
     test_safestr_revert_samples();
-    test_safestr_revert_from_python();
+    test_safestr_make_revert_cases();
     test_safestr_roundtrip_and_specials();
     test_safestr_null_and_ignore();
 
     test_errorstr_encode_samples();
     test_errorstr_encode_code_range();
     test_errorstr_decode_samples();
-    test_errorstr_from_python_roundtrip();
+    test_errorstr_encode_decode_roundtrip();
     test_errorstr_whitespace_and_safestr_marker();
 
     return TEST_SUMMARY();

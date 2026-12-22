@@ -11,7 +11,7 @@ extern "C" {
  * variant 编解码文件使用。 */
 
 /* 数组形状校验与 TD 构建的递归上限，防止手工构造的超深结构耗尽栈。
- * Python 侧到同一深度会触发 RecursionError；此处统一转成格式错误。 */
+ * 超过上限按格式错误返回。 */
 #define CSM_ARG_MAX_INTERNAL_NESTING 1024u
 
 /* TD 记录中 flags 的“带名字”位 */
@@ -26,7 +26,7 @@ typedef struct csm_arg_type_field {
 struct csm_arg_type {
     uint8_t type_code;
     uint16_t sub_type;
-    uint8_t has_name; /* Python 的 name 不是 None；区分 None 与 "" */
+    uint8_t has_name; /* 区分“无名字”与“空名字” */
     char *name;
     size_t name_len;
     uint16_t ndims;
