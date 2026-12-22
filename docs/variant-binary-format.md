@@ -15,6 +15,9 @@
 | --- | --- |
 | `csm_arg_build_td(type, td_bytes)` | 把类型描述符编码为独立 TD 字节串（输出用 `csm_arg_bytes_free()` 释放） |
 | `csm_arg_parse_td(data, size, offset, type, next_offset)` | 从字节串 `offset` 处解析独立 TD，返回拥有的类型（用 `csm_arg_type_release()` 释放）与下一偏移 |
+| `csm_arg_build_record_table(type, records, record_count, root_index)` | 把类型展开为 blob 中的后序 TD 记录表 |
+| `csm_arg_parse_record_table(data, size, offset, record_count, root, next_offset)` | 解析 `record_count` 条记录并链接为根类型 |
+| `csm_arg_build_record(type, child_indices, child_count, record)` | 编码单条记录，子记录由下标引用 |
 | `csm_arg_build_blob(value, type, attributes, attribute_count, blob)` | 把值编码为完整 variant blob；`type` 可为 `NULL`（按值推导），`attributes` 为可选属性列表 |
 | `csm_arg_parse_blob(data, size, offset, parsed)` | 解析完整 blob 为 `csm_arg_parsed_variant_t`（类型、数据区视图、属性视图）；用 `csm_arg_parsed_variant_free()` 释放 |
 | `csm_arg_blob_size(data, size, offset, blob_size)` | 量出 `offset` 处完整 blob 的字节数 |
@@ -201,7 +204,7 @@ C 侧值模型与数据区的对应：`CSM_ARG_VALUE_NULL`、`CSM_ARG_VALUE_BOOL
 分配。嵌套深度按**链接出的类型**累计，而不是按递归深度。记录表用子记录下标表达嵌套。
 
 `csm_arg_parse_blob()`、`csm_arg_blob_size()`、`csm_arg_decode_blob()`、
-`csm_arg_parse_td()`、`csm_arg_decode_data()` 与 `csm_arg_split_blob()` 走同一套校验，
+`csm_arg_parse_td()`、`csm_arg_parse_record_table()`、`csm_arg_decode_data()` 与 `csm_arg_split_blob()` 走同一套校验，
 嵌套 variant、波形 attributes 与 variant attributes 都经过它。所有失败返回
 `CSM_ARG_ERROR_FORMAT`，调用方无需区分具体拒绝原因即可统一处理。
 

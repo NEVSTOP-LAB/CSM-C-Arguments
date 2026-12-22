@@ -1224,7 +1224,7 @@ static csm_arg_status_t encode_waveform_value(const csm_arg_type_t *type,
     } else {
         size_t blob_len = 0u;
         status = csm_arg__blob_size_at(waveform->attributes.data, waveform->attributes.len, 0u,
-                                       0u, &blob_len);
+                                       depth + 1u, &blob_len);
         if (status != CSM_ARG_OK) {
             return status;
         }
@@ -1730,7 +1730,7 @@ csm_arg_status_t csm_arg__encode_data_at(const csm_arg_type_t *type, const csm_a
                 return csm_arg__buf_append(out, empty_blob.data, empty_blob.len);
             } else {
                 size_t blob_len = 0u;
-                status = csm_arg__blob_size_at(bytes.data, bytes.len, 0u, 0u, &blob_len);
+                status = csm_arg__blob_size_at(bytes.data, bytes.len, 0u, depth + 1u, &blob_len);
                 if (status != CSM_ARG_OK) {
                     return status;
                 }
