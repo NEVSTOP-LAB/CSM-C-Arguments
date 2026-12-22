@@ -5,5 +5,5 @@ MassData 共享核心的 C 源码，来自 `NEVSTOP-LAB/CSM-MassData-Parameter-S
 - `csm_massdata.c` / `csm_massdata.h`：`core/src/csm_massdata.c`、`core/include/csm_massdata.h`
 - `LICENSE`：上游 MIT 许可
 
-CSM-C-Arguments 的 MassData 接口直接链接这份核心，与 LabVIEW / C# / Python 共享同一份环形缓冲区与区域规则。
+CSM-C-Arguments 的 MassData 接口直接链接这份核心，与 LabVIEW 及各语言封装共享同一份环形缓冲区与区域规则。
 更新时用 `tools/update_massdata_core.py` 重新拉取并同步本目录。

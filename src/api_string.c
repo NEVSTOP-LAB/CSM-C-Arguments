@@ -147,7 +147,7 @@ static csm_arg_str_view_t api_input_view(csm_arg_str_view_t view)
     return view;
 }
 
-/* Python `_strip_tag`: trim, then keep the text after the last ':' if any. */
+/* Trim, then keep the text after the last ':' if any. */
 static csm_arg_str_view_t api_strip_tag(csm_arg_str_view_t string)
 {
     csm_arg_str_view_t body = csm_arg__trim(string);
@@ -210,8 +210,8 @@ static csm_arg_status_t api_integer_to_value(const api_integer_t *value,
     return CSM_ARG_OK;
 }
 
-/* Normalise BOOL / INT / integral FLOAT the way Python operator.index /
- * int-valued float behaves. Values outside the C 64-bit range are rejected. */
+/* Normalise BOOL / INT / integral FLOAT to an integer. Values outside the
+ * 64-bit range are rejected. */
 static csm_arg_status_t api_integer_from_data(const csm_arg_value_t *value,
                                               api_integer_t *out)
 {
@@ -263,7 +263,7 @@ static csm_arg_status_t api_integer_from_data(const csm_arg_value_t *value,
     }
 }
 
-/* Python int(prototype) for empty text / missing values. */
+/* Convert the prototype to an integer for empty text / missing values. */
 static csm_arg_status_t api_prototype_to_int(const csm_arg_value_t *prototype,
                                              api_integer_t *out)
 {
@@ -539,7 +539,7 @@ static csm_arg_status_t api_integer_decode(csm_arg_str_view_t string,
 static double api_narrow_single(double number)
 {
     /* Values at or above the midpoint between FLT_MAX and 2^128 round to
-     * 2^128 and overflow to +/-inf, matching Python struct.pack(">f"). */
+     * 2^128 and overflow to +/-inf (IEEE 754 round-to-nearest-even). */
     if (isnan(number) || isinf(number)) {
         return number;
     }
@@ -650,7 +650,7 @@ static int api_parse_double_text(const char *data, size_t len, int add_exponent,
     return 1;
 }
 
-/* Python floating.parse: strip tag, parse value; units are ignored. */
+/* Strip the tag and parse the value; units are ignored. */
 static csm_arg_status_t api_floating_parse(csm_arg_str_view_t string, double *out)
 {
     csm_arg_str_view_t body = api_strip_tag(string);
@@ -862,7 +862,8 @@ static csm_arg_status_t api_floating_format_scientific(double number, csm_arg_st
     }
 }
 
-/* Python floating.data_to_api_string(data, precision=6). */
+/* Encode a floating-point value in engineering notation with a 6-decimal
+ * mantissa and an SI suffix. */
 static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
 {
     int exponent;
@@ -903,7 +904,7 @@ static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
     return api_str_out_cstr(out, buffer);
 }
 
-/* Python float(prototype) for empty text. */
+/* Convert the prototype to a double for empty text. */
 static csm_arg_status_t api_prototype_to_double(const csm_arg_value_t *prototype,
                                                 double *out)
 {
@@ -1406,8 +1407,8 @@ static csm_arg_status_t api_timestamp_to_fields(const csm_arg_timestamp_t *stamp
     return CSM_ARG_OK;
 }
 
-/* Python datatypes.timestamp_of: numeric seconds use floor and round the
- * fractional part to units of 2^-64. */
+/* Numeric seconds use floor and the fractional part is rounded to units of
+ * 2^-64. */
 static csm_arg_status_t api_timestamp_from_seconds_double(double value,
                                                           csm_arg_timestamp_t *out)
 {
@@ -2086,8 +2087,8 @@ static csm_arg_status_t api_parse_with_format(csm_arg_str_view_t text,
     if (have_julian) {
         int64_t jan1;
         int64_t target;
-        /* Python strptime accepts 1..366 regardless of the year's length and
-         * lets a day 366 roll into the next year. */
+        /* 1..366 is accepted regardless of the year's length; day 366 of a
+         * common year rolls into the next year. */
         if (julian < 1 || julian > 366) {
             return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "一年中的第几天超出范围");
         }
@@ -2828,7 +2829,7 @@ static int api_re_try_brace(api_re_parser_t *p, unsigned *min_out, unsigned *max
         ++index;
     }
     if (!has_digits) {
-        /* Python accepts "{,n}" and "{,}" as "{0,n}" and "{0,}". */
+        /* "{,n}" and "{,}" are accepted as "{0,n}" and "{0,}". */
         if (index >= p->len || p->data[index] != ',') {
             return 0;
         }

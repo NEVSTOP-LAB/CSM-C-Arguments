@@ -13,7 +13,8 @@
   `CSM_ARGUMENTS_VERSION_PATCH` 宏给出接口版本。
 
 本文只描述当前公共头与实现约定。函数名、结构体名与字段名均以 `include/csm_arguments/*.h`
-为准；与 Python 参考实现的映射见文末。
+为准；与 LabVIEW VI 的映射见文末，其他语言封装动态库的约定见
+[`wrapper-guide.md`](wrapper-guide.md)。
 
 ## 错误处理与内存所有权
 
@@ -26,7 +27,7 @@
 | 状态码 | 值 | 含义 |
 | --- | --- | --- |
 | `CSM_ARG_OK` | `0` | 成功 |
-| `CSM_ARG_ERROR_FORMAT` | `-1` | 数据或格式校验失败，对应 Python 的 `ArgumentFormatError` |
+| `CSM_ARG_ERROR_FORMAT` | `-1` | 数据或格式校验失败 |
 | `CSM_ARG_ERROR_INVALID_ARGUMENT` | `-2` | 调用方式错误：必要的输出指针为 `NULL`、视图 `data == NULL && len != 0`、缺少必需参数等 |
 | `CSM_ARG_ERROR_NO_MEMORY` | `-3` | 内存分配失败 |
 | `CSM_ARG_ERROR_CORE` | `-4` | 底层核心调用失败（保留状态码；当前 MassData 包装把共享核心失败映射为 `CSM_ARG_ERROR_FORMAT` 并在消息中注明核心状态名） |
@@ -180,8 +181,8 @@
 
 ## 头文件与函数说明
 
-以下按公共头顺序列出每个函数。`[Python]` 标注对应的参考实现函数，`[VI]` 标注对应的
-LabVIEW VI；C 侧内存管理与类型/值模型没有 Python 对应项时标注为 C 侧约定。
+以下按公共头顺序列出每个函数。「对应」列给出对应的 LabVIEW VI（`VI …`）；C 侧内存管理与
+类型/值模型没有 VI 对应项，标注为 C 侧约定。
 
 ### `include/csm_arguments/base.h`
 
@@ -210,22 +211,22 @@ typedef struct csm_arg_bytes { uint8_t *data; size_t len; } csm_arg_bytes_t;
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_argument_type(csm_arg_str_view_t arguments, csm_arg_str_t *argument_type)` | 提取开头 `<...>` 内的类型标记，保留大小写；无标记或 `<>` 时输出空串（仍拥有非空指针，释放 `argument_type`）。`argument_type` 为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `protocol.argument_type`；VI `CSM - Argument Type.vi` |
-| `csm_arg_status_t csm_arg_split_argument_type(csm_arg_str_view_t arguments, csm_arg_str_t *argument_type, csm_arg_str_view_t *body)` | 同时返回拥有的类型标记与正文视图；正文 `body` 指向 `arguments` 缓冲区、不复制，无标记时正文为整段输入。标记规则：必须位于开头；`<` 与 `>` 之间出现 `<` 或缺少 `>` 视为无标记；`<>` 的标记为空串并跳过两个字节。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT` | Python 内部 `protocol._split_argument_type`（`argument_type` 公开） |
+| `csm_arg_status_t csm_arg_argument_type(csm_arg_str_view_t arguments, csm_arg_str_t *argument_type)` | 提取开头 `<...>` 内的类型标记，保留大小写；无标记或 `<>` 时输出空串（仍拥有非空指针，释放 `argument_type`）。`argument_type` 为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | VI `CSM - Argument Type.vi` |
+| `csm_arg_status_t csm_arg_split_argument_type(csm_arg_str_view_t arguments, csm_arg_str_t *argument_type, csm_arg_str_view_t *body)` | 同时返回拥有的类型标记与正文视图；正文 `body` 指向 `arguments` 缓冲区、不复制，无标记时正文为整段输入。标记规则：必须位于开头；`<` 与 `>` 之间出现 `<` 或缺少 `>` 视为无标记；`<>` 的标记为空串并跳过两个字节。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT` | C 侧约定 |
 
 ### `include/csm_arguments/safe_str.h`
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_make_string_arguments_safe(csm_arg_str_view_t argument_string, int ignore_argument_type, csm_arg_str_t *safe_argument_string)` | 把 `%` 转义为 `%25`，按先长后短替换关键字，仅当发生关键字替换且 `ignore_argument_type == 0` 时加 `<SafeStr>` 前缀。输出拥有并由调用方释放。`safe_argument_string == NULL` 或输入视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `SafeStr.make_string_arguments_safe`；VI `CSM - Make String Arguments Safe.vi` |
-| `csm_arg_status_t csm_arg_revert_arguments_safe_string(csm_arg_str_view_t safe_argument_string, int force_convert, csm_arg_str_t *origin_argument_string)` | 识别开头 `<SafeStr>` 标记（不区分大小写）：是则去掉一个标记并还原；否则 `force_convert == 0` 时原样复制返回，非 0 时对整段输入还原。只换回关键字表与 `%25`，不裁空白。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `SafeStr.revert_arguments_safe_string`；VI `CSM - Revert Arguments-Safe String.vi` |
+| `csm_arg_status_t csm_arg_make_string_arguments_safe(csm_arg_str_view_t argument_string, int ignore_argument_type, csm_arg_str_t *safe_argument_string)` | 把 `%` 转义为 `%25`，按先长后短替换关键字，仅当发生关键字替换且 `ignore_argument_type == 0` 时加 `<SafeStr>` 前缀。输出拥有并由调用方释放。`safe_argument_string == NULL` 或输入视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | VI `CSM - Make String Arguments Safe.vi` |
+| `csm_arg_status_t csm_arg_revert_arguments_safe_string(csm_arg_str_view_t safe_argument_string, int force_convert, csm_arg_str_t *origin_argument_string)` | 识别开头 `<SafeStr>` 标记（不区分大小写）：是则去掉一个标记并还原；否则 `force_convert == 0` 时原样复制返回，非 0 时对整段输入还原。只换回关键字表与 `%25`，不裁空白。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | VI `CSM - Revert Arguments-Safe String.vi` |
 
 ### `include/csm_arguments/error_str.h`
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_convert_error_to_argument(int status, int64_t code, csm_arg_str_view_t source, csm_arg_str_t *argument)` | 编码为 `<ErrStr>[Error|Warning: code] escaped-source`；`status != 0` 为 `Error`，否则 `Warning`；描述按 SAFESTR 规则转义但不加 `<SafeStr>`；`code` 必须为 I32 范围内，否则返回 `FORMAT`；`code == 0` 时输出空串（不编码描述）；不裁描述空白。`argument == NULL` 或视图非法返回 `INVALID_ARGUMENT` | Python `ErrorStr.convert_error_to_argument`；VI `CSM - Convert Error to Argument.vi` |
-| `csm_arg_status_t csm_arg_convert_argument_to_error(csm_arg_str_view_t argument, csm_arg_error_t *error)` | 解码为 `csm_arg_error_t`，任何文本内容都不会返回 `FORMAT`。空串或仅空白返回 `{0, 0, ""}`；开头 `<SafeStr>` 标记剥离后还原、只去尾部空白作为 `source`，`status=1`、`code=0`；`<ErrStr>` 标记剥离正文，无标记或未知标记保留整段；还原 SAFESTR（强制）并去两端空白后解析开头 `[Kind: code]` 头部，`Kind` 非 `Warning` 即 `status=1`，`code` 超出 I32 按边界饱和，描述去两端空白；头部不合法则 `status=1`、`code=0`、整段作为 `source`。`error == NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配 `source` 失败返回 `NO_MEMORY` | Python `ErrorStr.convert_argument_to_error`；VI `CSM - Convert Argument to Error.vi` |
+| `csm_arg_status_t csm_arg_convert_error_to_argument(int status, int64_t code, csm_arg_str_view_t source, csm_arg_str_t *argument)` | 编码为 `<ErrStr>[Error|Warning: code] escaped-source`；`status != 0` 为 `Error`，否则 `Warning`；描述按 SAFESTR 规则转义但不加 `<SafeStr>`；`code` 必须为 I32 范围内，否则返回 `FORMAT`；`code == 0` 时输出空串（不编码描述）；不裁描述空白。`argument == NULL` 或视图非法返回 `INVALID_ARGUMENT` | VI `CSM - Convert Error to Argument.vi` |
+| `csm_arg_status_t csm_arg_convert_argument_to_error(csm_arg_str_view_t argument, csm_arg_error_t *error)` | 解码为 `csm_arg_error_t`，任何文本内容都不会返回 `FORMAT`。空串或仅空白返回 `{0, 0, ""}`；开头 `<SafeStr>` 标记剥离后还原、只去尾部空白作为 `source`，`status=1`、`code=0`；`<ErrStr>` 标记剥离正文，无标记或未知标记保留整段；还原 SAFESTR（强制）并去两端空白后解析开头 `[Kind: code]` 头部，`Kind` 非 `Warning` 即 `status=1`，`code` 超出 I32 按边界饱和，描述去两端空白；头部不合法则 `status=1`、`code=0`、整段作为 `source`。`error == NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配 `source` 失败返回 `NO_MEMORY` | VI `CSM - Convert Argument to Error.vi` |
 
 ### `include/csm_arguments/hex_str.h`
 
@@ -240,8 +241,8 @@ typedef struct csm_arg_hexstr_result {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_convert_data_to_hexstr(const csm_arg_value_t *variant, const csm_arg_type_t *type, const csm_arg_variant_attribute_view_t *attributes, size_t attribute_count, csm_arg_str_t *hex_string)` | 把值（`type == NULL` 时按 `variant` 推导类型）与可选属性编码为 variant 完整 blob，再输出 `<HEXSTR>` 加大写十六进制串。`variant == NULL` 视作 Null 值（`type == NULL` 时推导为 Null 类型，与 `csm_arg_value_null()` 等价）；`attributes == NULL && attribute_count != 0` 返回 `INVALID_ARGUMENT`；类型/值/属性/blob 校验失败返回 `FORMAT`；分配失败返回 `NO_MEMORY` | Python `HexStr.convert_data_to_hexstr`；VI `CSM - Convert Data to HexStr.vi` |
-| `csm_arg_status_t csm_arg_convert_hexstr_to_data(csm_arg_str_view_t hex_string, int with_type, csm_arg_hexstr_result_t *result)` | 解析 `<HEXSTR>` 十六进制串（标记可省略，允许 ASCII 空白分隔十六进制数字；非 `HEXSTR` 标记、空内容、非法十六进制或非法 variant blob 返回 `FORMAT`）。`with_type == 0` 时只填 `result->value`，`type`/`attributes` 为 `NULL`、`attribute_count` 为 0；非 0 时一并填出类型与属性。`result == NULL` 或视图非法返回 `INVALID_ARGUMENT` | Python `HexStr.convert_hexstr_to_data`；VI `CSM - Convert HexStr to Data.vi` |
+| `csm_arg_status_t csm_arg_convert_data_to_hexstr(const csm_arg_value_t *variant, const csm_arg_type_t *type, const csm_arg_variant_attribute_view_t *attributes, size_t attribute_count, csm_arg_str_t *hex_string)` | 把值（`type == NULL` 时按 `variant` 推导类型）与可选属性编码为 variant 完整 blob，再输出 `<HEXSTR>` 加大写十六进制串。`variant == NULL` 视作 Null 值（`type == NULL` 时推导为 Null 类型，与 `csm_arg_value_null()` 等价）；`attributes == NULL && attribute_count != 0` 返回 `INVALID_ARGUMENT`；类型/值/属性/blob 校验失败返回 `FORMAT`；分配失败返回 `NO_MEMORY` | VI `CSM - Convert Data to HexStr.vi` |
+| `csm_arg_status_t csm_arg_convert_hexstr_to_data(csm_arg_str_view_t hex_string, int with_type, csm_arg_hexstr_result_t *result)` | 解析 `<HEXSTR>` 十六进制串（标记可省略，允许 ASCII 空白分隔十六进制数字；非 `HEXSTR` 标记、空内容、非法十六进制或非法 variant blob 返回 `FORMAT`）。`with_type == 0` 时只填 `result->value`，`type`/`attributes` 为 `NULL`、`attribute_count` 为 0；非 0 时一并填出类型与属性。`result == NULL` 或视图非法返回 `INVALID_ARGUMENT` | VI `CSM - Convert HexStr to Data.vi` |
 | `void csm_arg_hexstr_result_free(csm_arg_hexstr_result_t *result)` | 释放 `value`、`type` 与 `attributes` 并清零；`result == NULL` 安全 | C 侧约定 |
 
 ### `include/csm_arguments/mass_data.h`
@@ -260,12 +261,12 @@ typedef struct csm_arg_massdata_operation {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_convert_massdata_to_argument(const void *data, size_t size, csm_arg_str_t *argument)` | 把 `size` 字节写入共享核心环形缓冲区，返回 `<MassData>Start:<N>;Size:<N>`。`data == NULL && size != 0` 返回 `INVALID_ARGUMENT`；`size` 超过当前缓存容量、参数总长（含结尾 NUL）达到 256 字节或共享核心失败返回 `FORMAT`；分配失败返回 `NO_MEMORY` | Python `MassData.convert_massdata_to_argument`；VI `CSM - Convert MassData to Argument.vim` |
-| `csm_arg_status_t csm_arg_convert_massdata_to_argument_with_datatype(const void *data, size_t size, csm_arg_str_view_t data_type, csm_arg_str_t *argument)` | 同上，并在参数末尾追加 `;DataType:<data_type>`。`data_type` 不能包含 NUL，否则返回 `FORMAT`；允许 `;`、`<`、`>` 与任意非 NUL 字节；不按 `MAX_DATATYPE_LEN` 截断或拒绝 | Python `MassData.convert_massdata_to_argument_with_datatype`；VI `CSM - Convert MassData to Argument With DataType.vim` |
-| `csm_arg_status_t csm_arg_convert_argument_to_massdata(csm_arg_str_view_t argument, csm_arg_bytes_t *data)` | 按引用参数读取扁平化字节并返回拥有的字节串。空参数返回空字节；输入中若含内嵌 NUL，按 C 字符串语义忽略首个 NUL 之后的内容；前缀/字段/数字不合法、引用范围超出当前缓存容量或共享核心失败返回 `FORMAT`。`data == NULL` 或视图非法返回 `INVALID_ARGUMENT` | Python `MassData.convert_argument_to_massdata`；VI `CSM - Convert Argument to MassData.vim` |
-| `csm_arg_status_t csm_arg_massdata_data_type_string(csm_arg_str_view_t argument, csm_arg_str_t *data_type)` | 提取第一个 `DataType:` 之后、下一个 `;` 之前的文本；没有该字段返回空串；不校验参数是否完整合法。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `MassData.massdata_data_type_string`；VI `CSM - MassData Data Type String.vi` |
-| `csm_arg_status_t csm_arg_config_massdata_parameter_cache_size(size_t size, int reset)` | 配置共享核心环形缓冲区容量。`size` 必须在 `[1, CSM_ARG_MASSDATA_MAX_CACHE_SIZE]`；`reset` 必须为 0 或 1；非法值或共享核心失败返回 `FORMAT`。`reset` 非 0 时重建数据区并归零写游标与读写状态；`reset == 0` 且容量未变不切换数据区，容量改变时重建数据区并从旧写游标之后继续 | Python `MassData.config_massdata_parameter_cache_size`；VI `CSM - Config MassData Parameter Cache Size.vi` |
-| `csm_arg_status_t csm_arg_massdata_parameter_status(csm_arg_massdata_operation_t *active_read, csm_arg_massdata_operation_t *active_write, size_t *cache_size)` | 读取最近读/写操作与当前缓存容量；三个输出指针都允许为 `NULL`（忽略对应输出）。共享核心失败返回 `FORMAT` | Python `MassData.massdata_parameter_status`；VI `CSM - MassData Parameter Status.vi` |
+| `csm_arg_status_t csm_arg_convert_massdata_to_argument(const void *data, size_t size, csm_arg_str_t *argument)` | 把 `size` 字节写入共享核心环形缓冲区，返回 `<MassData>Start:<N>;Size:<N>`。`data == NULL && size != 0` 返回 `INVALID_ARGUMENT`；`size` 超过当前缓存容量、参数总长（含结尾 NUL）达到 256 字节或共享核心失败返回 `FORMAT`；分配失败返回 `NO_MEMORY` | VI `CSM - Convert MassData to Argument.vim` |
+| `csm_arg_status_t csm_arg_convert_massdata_to_argument_with_datatype(const void *data, size_t size, csm_arg_str_view_t data_type, csm_arg_str_t *argument)` | 同上，并在参数末尾追加 `;DataType:<data_type>`。`data_type` 不能包含 NUL，否则返回 `FORMAT`；允许 `;`、`<`、`>` 与任意非 NUL 字节；不按 `MAX_DATATYPE_LEN` 截断或拒绝 | VI `CSM - Convert MassData to Argument With DataType.vim` |
+| `csm_arg_status_t csm_arg_convert_argument_to_massdata(csm_arg_str_view_t argument, csm_arg_bytes_t *data)` | 按引用参数读取扁平化字节并返回拥有的字节串。空参数返回空字节；输入中若含内嵌 NUL，按 C 字符串语义忽略首个 NUL 之后的内容；前缀/字段/数字不合法、引用范围超出当前缓存容量或共享核心失败返回 `FORMAT`。`data == NULL` 或视图非法返回 `INVALID_ARGUMENT` | VI `CSM - Convert Argument to MassData.vim` |
+| `csm_arg_status_t csm_arg_massdata_data_type_string(csm_arg_str_view_t argument, csm_arg_str_t *data_type)` | 提取第一个 `DataType:` 之后、下一个 `;` 之前的文本；没有该字段返回空串；不校验参数是否完整合法。输出指针为 `NULL` 或视图非法返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | VI `CSM - MassData Data Type String.vi` |
+| `csm_arg_status_t csm_arg_config_massdata_parameter_cache_size(size_t size, int reset)` | 配置共享核心环形缓冲区容量。`size` 必须在 `[1, CSM_ARG_MASSDATA_MAX_CACHE_SIZE]`；`reset` 必须为 0 或 1；非法值或共享核心失败返回 `FORMAT`。`reset` 非 0 时重建数据区并归零写游标与读写状态；`reset == 0` 且容量未变不切换数据区，容量改变时重建数据区并从旧写游标之后继续 | VI `CSM - Config MassData Parameter Cache Size.vi` |
+| `csm_arg_status_t csm_arg_massdata_parameter_status(csm_arg_massdata_operation_t *active_read, csm_arg_massdata_operation_t *active_write, size_t *cache_size)` | 读取最近读/写操作与当前缓存容量；三个输出指针都允许为 `NULL`（忽略对应输出）。共享核心失败返回 `FORMAT` | VI `CSM - MassData Parameter Status.vi` |
 
 ### `include/csm_arguments/datatypes.h`
 
@@ -284,7 +285,7 @@ typedef struct csm_arg_error {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `void csm_arg_error_free(csm_arg_error_t *error)` | 释放 `error->source` 并清零 `status`、`code`；`error == NULL` 安全 | Python `datatypes.LVError` 生命周期由垃圾回收管理；C 侧显式释放 |
+| `void csm_arg_error_free(csm_arg_error_t *error)` | 释放 `error->source` 并清零 `status`、`code`；`error == NULL` 安全 | C 侧显式释放 |
 
 ### `include/csm_arguments/value.h`
 
@@ -307,28 +308,28 @@ typedef struct csm_arg_waveform {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_bytes_view_t csm_arg_empty_variant_blob(void)` | 返回 20 字节空 variant blob 的借用只读视图（`data` 指向静态常量、`len == 20`）；不需要释放、不失败 | Python `datatypes.EMPTY_VARIANT_BLOB` |
+| `csm_arg_bytes_view_t csm_arg_empty_variant_blob(void)` | 返回 20 字节空 variant blob 的借用只读视图（`data` 指向静态常量、`len == 20`）；不需要释放、不失败 | C 侧约定 |
 
 **类型构造与生命周期**
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_type_t *csm_arg_type_null(void)` | 返回 `0x00` Null 类型的新引用；分配失败返回 `NULL` | Python `lv_variant.Null` |
-| `csm_arg_type_t *csm_arg_type_numeric(uint8_t type_code)` | 返回定长数值/浮点/复数等类型：接受 `0x01`…`0x0E`（含 `EXT` / `CXT` 占位）、`0x19`…`0x1E`（带物理单位的数值占位）、`0x21`（Boolean）与 `0x70`（Refnum）；拒绝 `0x15`…`0x18`（用 `csm_arg_type_enum`）、`0x00`（用 `csm_arg_type_null`）与字符串/容器/变体/波形类型码；非法类型码返回 `NULL` 并设置错误消息 | Python `lv_variant.I8` … `CXT`、`LVNumeric` |
-| `csm_arg_type_t *csm_arg_type_boolean(void)` | 返回 `0x21` Boolean 类型 | Python `lv_variant.Boolean` |
-| `csm_arg_type_t *csm_arg_type_string(void)` | 返回 `0x30` String 类型 | Python `lv_variant.String` |
-| `csm_arg_type_t *csm_arg_type_path(void)` | 返回 `0x32` Path 类型 | Python `lv_variant.Path` |
-| `csm_arg_type_t *csm_arg_type_picture(void)` | 返回 `0x33` Picture 类型 | Python `lv_variant.Picture` |
-| `csm_arg_type_t *csm_arg_type_refnum(void)` | 返回 `0x70` Refnum 类型 | Python `lv_variant.Refnum` |
-| `csm_arg_type_t *csm_arg_type_variant(void)` | 返回 `0x53` Variant 类型 | Python `lv_variant.Variant` |
-| `csm_arg_type_t *csm_arg_type_timestamp(void)` | 返回 `0x54` + 子类型 `0x0006` 的 Timestamp 类型 | Python `lv_variant.TimestampType` |
-| `csm_arg_type_t *csm_arg_type_error_cluster(void)` | 返回字段为 `status`（Boolean）、`code`（I32）、`source`（String）的簇类型 | Python 用 `LVCluster([...], py_type=LVError)` 构造；VI `CSM - Convert Error to Argument.vi` 的 Error 簇 |
-| `csm_arg_type_t *csm_arg_type_array(const csm_arg_type_t *element, uint16_t ndims)` | 构造 `ndims` 维数组类型（`ndims >= 1`），retain `element`；`element == NULL` 或 `ndims == 0` 返回 `NULL` | Python `lv_variant.array_of` |
-| `csm_arg_type_t *csm_arg_type_cluster(const csm_arg_field_t *fields, size_t field_count)` | 构造簇类型，复制每个字段名并 retain 每个字段类型；`fields == NULL && field_count != 0` 或字段类型为 `NULL` 返回 `NULL` | Python `lv_variant.cluster_of` |
-| `csm_arg_type_t *csm_arg_type_enum(uint8_t type_code, const csm_arg_str_view_t *items, size_t item_count)` | 构造枚举类型；`type_code` 必须为 `CSM_ARG_TYPE_ENUM_U8`…`ENUM_U64`，非法或 `items == NULL && item_count != 0` 返回 `NULL` | Python `lv_variant.enum_of` |
-| `csm_arg_type_t *csm_arg_type_waveform(const csm_arg_type_t *element)` | 构造波形类型（`element` 为 `NULL` 时按 `DBL`），retain 元素类型 | Python `lv_variant.waveform_of` |
-| `csm_arg_type_t *csm_arg_type_named(const csm_arg_type_t *type, csm_arg_str_view_t name)` | 返回带名字的新类型引用；`type == NULL`、名字视图非法（`data == NULL && len != 0`）或分配失败返回 `NULL`；名字被复制，空名字仍视为“有名字” | Python `LVType.named()` |
-| `csm_arg_type_t *csm_arg_type_copy(const csm_arg_type_t *type)` | 返回同一不可变类型的另一个引用（等价于 `csm_arg_type_retain()`）；`type == NULL` 返回 `NULL` | Python `LVType.copy()`（C 侧类型不可变，引用计数共享） |
+| `csm_arg_type_t *csm_arg_type_null(void)` | 返回 `0x00` Null 类型的新引用；分配失败返回 `NULL` | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_numeric(uint8_t type_code)` | 返回定长数值/浮点/复数等类型：接受 `0x01`…`0x0E`（含 `EXT` / `CXT` 占位）、`0x19`…`0x1E`（带物理单位的数值占位）、`0x21`（Boolean）与 `0x70`（Refnum）；拒绝 `0x15`…`0x18`（用 `csm_arg_type_enum`）、`0x00`（用 `csm_arg_type_null`）与字符串/容器/变体/波形类型码；非法类型码返回 `NULL` 并设置错误消息 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_boolean(void)` | 返回 `0x21` Boolean 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_string(void)` | 返回 `0x30` String 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_path(void)` | 返回 `0x32` Path 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_picture(void)` | 返回 `0x33` Picture 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_refnum(void)` | 返回 `0x70` Refnum 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_variant(void)` | 返回 `0x53` Variant 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_timestamp(void)` | 返回 `0x54` + 子类型 `0x0006` 的 Timestamp 类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_error_cluster(void)` | 返回字段为 `status`（Boolean）、`code`（I32）、`source`（String）的簇类型 | VI `CSM - Convert Error to Argument.vi` 的 Error 簇 |
+| `csm_arg_type_t *csm_arg_type_array(const csm_arg_type_t *element, uint16_t ndims)` | 构造 `ndims` 维数组类型（`ndims >= 1`），retain `element`；`element == NULL` 或 `ndims == 0` 返回 `NULL` | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_cluster(const csm_arg_field_t *fields, size_t field_count)` | 构造簇类型，复制每个字段名并 retain 每个字段类型；`fields == NULL && field_count != 0` 或字段类型为 `NULL` 返回 `NULL` | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_enum(uint8_t type_code, const csm_arg_str_view_t *items, size_t item_count)` | 构造枚举类型；`type_code` 必须为 `CSM_ARG_TYPE_ENUM_U8`…`ENUM_U64`，非法或 `items == NULL && item_count != 0` 返回 `NULL` | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_waveform(const csm_arg_type_t *element)` | 构造波形类型（`element` 为 `NULL` 时按 `DBL`），retain 元素类型 | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_named(const csm_arg_type_t *type, csm_arg_str_view_t name)` | 返回带名字的新类型引用；`type == NULL`、名字视图非法（`data == NULL && len != 0`）或分配失败返回 `NULL`；名字被复制，空名字仍视为“有名字” | C 侧约定 |
+| `csm_arg_type_t *csm_arg_type_copy(const csm_arg_type_t *type)` | 返回同一不可变类型的另一个引用（等价于 `csm_arg_type_retain()`）；`type == NULL` 返回 `NULL` | C 侧约定（类型不可变，引用计数共享） |
 | `csm_arg_type_t *csm_arg_type_retain(const csm_arg_type_t *type)` | 增加引用计数并返回同一指针；`type == NULL` 返回 `NULL` | C 侧引用计数 |
 | `void csm_arg_type_release(csm_arg_type_t *type)` | 减少引用计数，归零时释放；`type == NULL` 安全 | C 侧引用计数 |
 
@@ -339,24 +340,24 @@ typedef struct csm_arg_waveform {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `uint8_t csm_arg_type_code(const csm_arg_type_t *type)` | 返回类型码 | Python `LVType.type_code` |
-| `uint16_t csm_arg_type_subtype(const csm_arg_type_t *type)` | 返回 `0x54` 的子类型（`CSM_ARG_SUBTYPE_WAVEFORM` / `CSM_ARG_SUBTYPE_TIMESTAMP`） | Python `LVType.sub_type` |
-| `csm_arg_str_view_t csm_arg_type_name(const csm_arg_type_t *type)` | 返回借用名字视图，无名时为空 | Python `LVType.name` |
-| `const csm_arg_type_t *csm_arg_type_element(const csm_arg_type_t *type)` | 返回借用的元素类型（Array/Waveform），其他类型返回 `NULL` | Python `LVArray.element` / `LVWaveform.element` |
-| `uint16_t csm_arg_type_ndims(const csm_arg_type_t *type)` | 返回数组维数，非数组返回 0 | Python `LVArray.ndims` |
-| `size_t csm_arg_type_field_count(const csm_arg_type_t *type)` | 返回簇字段数，非簇返回 0 | Python `LVCluster.fields` 长度 |
-| `csm_arg_str_view_t csm_arg_type_field_name(const csm_arg_type_t *type, size_t index)` | 返回借用字段名视图；非簇或越界返回空视图 | Python `LVCluster.fields[index][0]` |
-| `const csm_arg_type_t *csm_arg_type_field_type(const csm_arg_type_t *type, size_t index)` | 返回借用字段类型；非簇或越界返回 `NULL` | Python `LVCluster.fields[index][1]` |
-| `size_t csm_arg_type_enum_item_count(const csm_arg_type_t *type)` | 返回枚举项数，非枚举返回 0 | Python `LVEnum.items` 长度 |
-| `csm_arg_str_view_t csm_arg_type_enum_item(const csm_arg_type_t *type, size_t index)` | 返回借用枚举项名视图；非枚举或越界返回空视图 | Python `LVEnum.items[index]` |
-| `int csm_arg_type_equal(const csm_arg_type_t *left, const csm_arg_type_t *right)` | 结构等价比较，返回 1/0；指针相同视为相等，允许传入 `NULL`（两者都 `NULL` 则相等） | Python `LVType.__eq__` |
+| `uint8_t csm_arg_type_code(const csm_arg_type_t *type)` | 返回类型码 | C 侧约定 |
+| `uint16_t csm_arg_type_subtype(const csm_arg_type_t *type)` | 返回 `0x54` 的子类型（`CSM_ARG_SUBTYPE_WAVEFORM` / `CSM_ARG_SUBTYPE_TIMESTAMP`） | C 侧约定 |
+| `csm_arg_str_view_t csm_arg_type_name(const csm_arg_type_t *type)` | 返回借用名字视图，无名时为空 | C 侧约定 |
+| `const csm_arg_type_t *csm_arg_type_element(const csm_arg_type_t *type)` | 返回借用的元素类型（Array/Waveform），其他类型返回 `NULL` | C 侧约定 |
+| `uint16_t csm_arg_type_ndims(const csm_arg_type_t *type)` | 返回数组维数，非数组返回 0 | C 侧约定 |
+| `size_t csm_arg_type_field_count(const csm_arg_type_t *type)` | 返回簇字段数，非簇返回 0 | C 侧约定 |
+| `csm_arg_str_view_t csm_arg_type_field_name(const csm_arg_type_t *type, size_t index)` | 返回借用字段名视图；非簇或越界返回空视图 | C 侧约定 |
+| `const csm_arg_type_t *csm_arg_type_field_type(const csm_arg_type_t *type, size_t index)` | 返回借用字段类型；非簇或越界返回 `NULL` | C 侧约定 |
+| `size_t csm_arg_type_enum_item_count(const csm_arg_type_t *type)` | 返回枚举项数，非枚举返回 0 | C 侧约定 |
+| `csm_arg_str_view_t csm_arg_type_enum_item(const csm_arg_type_t *type, size_t index)` | 返回借用枚举项名视图；非枚举或越界返回空视图 | C 侧约定 |
+| `int csm_arg_type_equal(const csm_arg_type_t *left, const csm_arg_type_t *right)` | 结构等价比较，返回 1/0；指针相同视为相等，允许传入 `NULL`（两者都 `NULL` 则相等） | C 侧约定 |
 
 **类型推导与形状检查**
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_type_infer(const csm_arg_value_t *value, csm_arg_type_t **type)` | 按值推导类型并返回拥有引用（`csm_arg_type_release()` 释放）。`value == NULL` 或 Null 值推导出 `CSM_ARG_TYPE_NULL`；`BOOL -> Boolean`、`FLOAT -> DBL`、`COMPLEX -> CDB`、`STRING -> String`、`BYTES -> Variant`、`TIMESTAMP -> Timestamp`、`WAVEFORM -> Waveform`（元素类型取首个样本的推导类型，空样本为 `DBL`）；有符号整数恒推导为 `I32`（即使超出 I32 范围也不改推 `I64`，编码时按目标类型范围拒绝），无符号整数不超过 `UINT32_MAX` 推导为 `U32`、否则 `U64`；数组按首分支的嵌套层数确定 `ndims`（空数组 1 维、`[[],[]]` 2 维），最内层元素按值递归推导（空为 `DBL`）并校验矩形性（非矩形返回 `FORMAT`）；簇按字段名与各字段值递归推导，空字段名按位置命名为 `f0`、`f1`…。`type == NULL` 或分配失败按错误处理；不能推导的复合值返回 `FORMAT` 并由调用方释放已分配结果 | Python `lv_variant.infer` |
-| `csm_arg_status_t csm_arg_checked_array_shape(const csm_arg_value_t *value, uint16_t ndims, int64_t *shape_out)` | 校验数组值的形状并写入各维尺寸。`ndims == 0` 直接返回 `OK` 且不写 `shape_out`（可为 `NULL`）；`ndims >= 1` 时 `shape_out` 为 `NULL` 返回 `INVALID_ARGUMENT`。`value`/`NULL` 值按各维尺寸 0 处理；标量（非数组）在 `ndims == 1` 时尺寸为 1、`ndims > 1` 返回 `FORMAT`；数组在 `ndims == 1` 时尺寸为元素个数，`ndims > 1` 时要求各分支维度尺寸一致（非矩形返回 `FORMAT`），空数组各维尺寸为 0；递归超过 64 层返回 `FORMAT` | Python `lv_variant.checked_array_shape` |
+| `csm_arg_status_t csm_arg_type_infer(const csm_arg_value_t *value, csm_arg_type_t **type)` | 按值推导类型并返回拥有引用（`csm_arg_type_release()` 释放）。`value == NULL` 或 Null 值推导出 `CSM_ARG_TYPE_NULL`；`BOOL -> Boolean`、`FLOAT -> DBL`、`COMPLEX -> CDB`、`STRING -> String`、`BYTES -> Variant`、`TIMESTAMP -> Timestamp`、`WAVEFORM -> Waveform`（元素类型取首个样本的推导类型，空样本为 `DBL`）；有符号整数恒推导为 `I32`（即使超出 I32 范围也不改推 `I64`，编码时按目标类型范围拒绝），无符号整数不超过 `UINT32_MAX` 推导为 `U32`、否则 `U64`；数组按首分支的嵌套层数确定 `ndims`（空数组 1 维、`[[],[]]` 2 维），最内层元素按值递归推导（空为 `DBL`）并校验矩形性（非矩形返回 `FORMAT`）；簇按字段名与各字段值递归推导，空字段名按位置命名为 `f0`、`f1`…。`type == NULL` 或分配失败按错误处理；不能推导的复合值返回 `FORMAT` 并由调用方释放已分配结果 | C 侧约定 |
+| `csm_arg_status_t csm_arg_checked_array_shape(const csm_arg_value_t *value, uint16_t ndims, int64_t *shape_out)` | 校验数组值的形状并写入各维尺寸。`ndims == 0` 直接返回 `OK` 且不写 `shape_out`（可为 `NULL`）；`ndims >= 1` 时 `shape_out` 为 `NULL` 返回 `INVALID_ARGUMENT`。`value`/`NULL` 值按各维尺寸 0 处理；标量（非数组）在 `ndims == 1` 时尺寸为 1、`ndims > 1` 返回 `FORMAT`；数组在 `ndims == 1` 时尺寸为元素个数，`ndims > 1` 时要求各分支维度尺寸一致（非矩形返回 `FORMAT`），空数组各维尺寸为 0；递归超过 64 层返回 `FORMAT` | C 侧约定 |
 
 **值构造、追加与生命周期**
 
@@ -365,21 +366,21 @@ typedef struct csm_arg_waveform {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_value_t *csm_arg_value_null(void)` | 构造 Null 值 | Python `None`（Null 变体） |
-| `csm_arg_value_t *csm_arg_value_bool(int value)` | 以 `value != 0` 构造布尔值 | Python `bool` |
-| `csm_arg_value_t *csm_arg_value_int(int64_t value)` | 构造有符号整数值（`is_unsigned == 0`） | Python 有符号 `int` |
-| `csm_arg_value_t *csm_arg_value_uint(uint64_t value)` | 构造无符号整数值（`is_unsigned == 1`） | Python 无符号 `int` |
-| `csm_arg_value_t *csm_arg_value_float(double value)` | 构造浮点值 | Python `float` |
-| `csm_arg_value_t *csm_arg_value_complex(double real, double imaginary)` | 构造复数（实部、虚部） | Python `complex` |
-| `csm_arg_value_t *csm_arg_value_string(const char *data, size_t len)` | 复制 `len` 字节构造字符串值；`data == NULL && len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT` | Python `str` |
-| `csm_arg_value_t *csm_arg_value_bytes(const uint8_t *data, size_t len)` | 复制 `len` 字节构造字节值；`data == NULL && len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT` | Python `bytes`（Variant blob） |
-| `csm_arg_value_t *csm_arg_value_array(void)` | 构造空数组值 | Python `list` |
-| `csm_arg_value_t *csm_arg_value_cluster(void)` | 构造空簇值 | Python `NamedTuple` / `dict` / 序列的簇表示 |
-| `csm_arg_value_t *csm_arg_value_timestamp(int64_t seconds, uint64_t fraction)` | 构造时间戳值 | Python `datatypes.LVTimestamp(seconds, fraction)` |
-| `csm_arg_value_t *csm_arg_value_error(int status, int32_t code, csm_arg_str_view_t source)` | 构造错误簇值（`status`、`code`、`source` 三个字段的 `CLUSTER`）；复制 `source`，视图非法返回 `NULL` | Python `datatypes.LVError` |
-| `csm_arg_value_t *csm_arg_value_waveform(const csm_arg_timestamp_t *t0, double dt, const csm_arg_value_t *samples, int error_status, int32_t error_code, csm_arg_str_view_t error_source, const uint8_t *attributes, size_t attributes_len)` | 构造波形值：`t0 == NULL` 时使用零时间戳（1904 纪元）；`samples` 应为 `ARRAY` 值并被 retain，`samples == NULL` 时创建空数组，非 `ARRAY` 返回 `NULL` 并设置 `FORMAT`；`error_status` 归一为 0/1，`error_source` 被复制且视图非法返回 `NULL`；`attributes` 被复制为字节，`attributes == NULL && attributes_len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT`，`attributes == NULL` 或长度为 0 时写入 20 字节空 variant blob；分配失败返回 `NULL` | Python `datatypes.LVWaveform` |
-| `csm_arg_status_t csm_arg_value_array_append(csm_arg_value_t *array, const csm_arg_value_t *item)` | 向 `ARRAY` 追加值并 retain `item`（允许追加后释放临时引用）；`array` 为 `NULL` 或非数组返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `list.append`（构建阶段可变） |
-| `csm_arg_status_t csm_arg_value_cluster_append(csm_arg_value_t *cluster, csm_arg_str_view_t field_name, const csm_arg_value_t *field_value)` | 向 `CLUSTER` 追加字段，retain `field_value` 并复制字段名（空视图表示无名字段）；`cluster` 为 `NULL`/非簇或字段名视图非法（`data == NULL && len != 0`）返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python 元组/簇字段构造 |
+| `csm_arg_value_t *csm_arg_value_null(void)` | 构造 Null 值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_bool(int value)` | 以 `value != 0` 构造布尔值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_int(int64_t value)` | 构造有符号整数值（`is_unsigned == 0`） | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_uint(uint64_t value)` | 构造无符号整数值（`is_unsigned == 1`） | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_float(double value)` | 构造浮点值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_complex(double real, double imaginary)` | 构造复数（实部、虚部） | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_string(const char *data, size_t len)` | 复制 `len` 字节构造字符串值；`data == NULL && len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT` | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_bytes(const uint8_t *data, size_t len)` | 复制 `len` 字节构造字节值；`data == NULL && len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT` | C 侧约定（Variant blob） |
+| `csm_arg_value_t *csm_arg_value_array(void)` | 构造空数组值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_cluster(void)` | 构造空簇值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_timestamp(int64_t seconds, uint64_t fraction)` | 构造时间戳值 | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_error(int status, int32_t code, csm_arg_str_view_t source)` | 构造错误簇值（`status`、`code`、`source` 三个字段的 `CLUSTER`）；复制 `source`，视图非法返回 `NULL` | C 侧约定 |
+| `csm_arg_value_t *csm_arg_value_waveform(const csm_arg_timestamp_t *t0, double dt, const csm_arg_value_t *samples, int error_status, int32_t error_code, csm_arg_str_view_t error_source, const uint8_t *attributes, size_t attributes_len)` | 构造波形值：`t0 == NULL` 时使用零时间戳（1904 纪元）；`samples` 应为 `ARRAY` 值并被 retain，`samples == NULL` 时创建空数组，非 `ARRAY` 返回 `NULL` 并设置 `FORMAT`；`error_status` 归一为 0/1，`error_source` 被复制且视图非法返回 `NULL`；`attributes` 被复制为字节，`attributes == NULL && attributes_len != 0` 返回 `NULL` 并设置 `INVALID_ARGUMENT`，`attributes == NULL` 或长度为 0 时写入 20 字节空 variant blob；分配失败返回 `NULL` | C 侧约定 |
+| `csm_arg_status_t csm_arg_value_array_append(csm_arg_value_t *array, const csm_arg_value_t *item)` | 向 `ARRAY` 追加值并 retain `item`（允许追加后释放临时引用）；`array` 为 `NULL` 或非数组返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | C 侧约定（构建阶段可变） |
+| `csm_arg_status_t csm_arg_value_cluster_append(csm_arg_value_t *cluster, csm_arg_str_view_t field_name, const csm_arg_value_t *field_value)` | 向 `CLUSTER` 追加字段，retain `field_value` 并复制字段名（空视图表示无名字段）；`cluster` 为 `NULL`/非簇或字段名视图非法（`data == NULL && len != 0`）返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | C 侧约定（构建阶段可变） |
 | `csm_arg_value_t *csm_arg_value_copy(const csm_arg_value_t *value)` | 深拷贝值对象（数组/簇递归复制），返回新引用；`value == NULL` 返回 `NULL` | C 侧约定 |
 | `csm_arg_value_t *csm_arg_value_retain(const csm_arg_value_t *value)` | 增加引用计数并返回同一指针；`value == NULL` 返回 `NULL` | C 侧引用计数 |
 | `void csm_arg_value_release(csm_arg_value_t *value)` | 减少引用计数，归零时释放其拥有的数据（波形值同时释放其 samples、error.source 与 attributes 副本）；`value == NULL` 安全 | C 侧引用计数 |
@@ -392,21 +393,21 @@ typedef struct csm_arg_waveform {
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
 | `csm_arg_value_kind_t csm_arg_value_kind(const csm_arg_value_t *value)` | 返回值的 kind；`NULL` 返回 `CSM_ARG_VALUE_NULL` | C 侧约定 |
-| `int csm_arg_value_bool_get(const csm_arg_value_t *value)` | 读取 `BOOL` 值，返回 0 或 1 | Python `bool(value)` |
+| `int csm_arg_value_bool_get(const csm_arg_value_t *value)` | 读取 `BOOL` 值，返回 0 或 1 | C 侧约定 |
 | `int csm_arg_value_is_unsigned(const csm_arg_value_t *value)` | 对 `INT` 值返回是否无符号；其他 kind 返回 0 | C 侧约定（区分有符号/无符号整数） |
-| `int64_t csm_arg_value_int64(const csm_arg_value_t *value)` | 读取有符号 `INT` 值；非 `INT` 返回 0 | Python `int` |
-| `uint64_t csm_arg_value_uint64(const csm_arg_value_t *value)` | 读取无符号 `INT` 值；非 `INT` 返回 0 | Python `int` |
-| `double csm_arg_value_double(const csm_arg_value_t *value)` | 读取 `FLOAT` 值；非 `FLOAT` 返回 0.0 | Python `float` |
-| `void csm_arg_value_complex_parts(const csm_arg_value_t *value, double *real, double *imaginary)` | 读取 `COMPLEX` 的实部与虚部；输出指针可为 `NULL`（忽略），非复数时写入 0.0 | Python `complex.real` / `imag` |
-| `csm_arg_str_view_t csm_arg_value_string_get(const csm_arg_value_t *value)` | 返回借用的字符串视图；非字符串返回空视图 | Python `str` |
-| `csm_arg_bytes_view_t csm_arg_value_bytes_get(const csm_arg_value_t *value)` | 返回借用的字节视图；非字节返回空视图 | Python `bytes` |
-| `size_t csm_arg_value_array_count(const csm_arg_value_t *value)` | 返回数组元素数；非数组返回 0 | Python `len(list)` |
-| `const csm_arg_value_t *csm_arg_value_array_at(const csm_arg_value_t *value, size_t index)` | 返回借用元素值；非数组或越界返回 `NULL` | Python `list[index]` |
-| `size_t csm_arg_value_cluster_count(const csm_arg_value_t *value)` | 返回簇字段数；非簇返回 0 | Python 簇字段数 |
-| `csm_arg_str_view_t csm_arg_value_cluster_field_name(const csm_arg_value_t *value, size_t index)` | 返回借用字段名视图；非簇、越界或无名字段返回空视图 | Python `NamedTuple._fields[index]` |
-| `const csm_arg_value_t *csm_arg_value_cluster_at(const csm_arg_value_t *value, size_t index)` | 返回借用字段值；非簇或越界返回 `NULL` | Python 簇字段访问 |
-| `const csm_arg_timestamp_t *csm_arg_value_timestamp_get(const csm_arg_value_t *value)` | 返回借用的 `csm_arg_timestamp_t *`；非时间戳返回 `NULL` | Python `datatypes.LVTimestamp` |
-| `const csm_arg_waveform_t *csm_arg_value_waveform_get(const csm_arg_value_t *value)` | 返回借用的 `csm_arg_waveform_t *`；非波形返回 `NULL` | Python `datatypes.LVWaveform` |
+| `int64_t csm_arg_value_int64(const csm_arg_value_t *value)` | 读取有符号 `INT` 值；非 `INT` 返回 0 | C 侧约定 |
+| `uint64_t csm_arg_value_uint64(const csm_arg_value_t *value)` | 读取无符号 `INT` 值；非 `INT` 返回 0 | C 侧约定 |
+| `double csm_arg_value_double(const csm_arg_value_t *value)` | 读取 `FLOAT` 值；非 `FLOAT` 返回 0.0 | C 侧约定 |
+| `void csm_arg_value_complex_parts(const csm_arg_value_t *value, double *real, double *imaginary)` | 读取 `COMPLEX` 的实部与虚部；输出指针可为 `NULL`（忽略），非复数时写入 0.0 | C 侧约定 |
+| `csm_arg_str_view_t csm_arg_value_string_get(const csm_arg_value_t *value)` | 返回借用的字符串视图；非字符串返回空视图 | C 侧约定 |
+| `csm_arg_bytes_view_t csm_arg_value_bytes_get(const csm_arg_value_t *value)` | 返回借用的字节视图；非字节返回空视图 | C 侧约定 |
+| `size_t csm_arg_value_array_count(const csm_arg_value_t *value)` | 返回数组元素数；非数组返回 0 | C 侧约定 |
+| `const csm_arg_value_t *csm_arg_value_array_at(const csm_arg_value_t *value, size_t index)` | 返回借用元素值；非数组或越界返回 `NULL` | C 侧约定 |
+| `size_t csm_arg_value_cluster_count(const csm_arg_value_t *value)` | 返回簇字段数；非簇返回 0 | C 侧约定 |
+| `csm_arg_str_view_t csm_arg_value_cluster_field_name(const csm_arg_value_t *value, size_t index)` | 返回借用字段名视图；非簇、越界或无名字段返回空视图 | C 侧约定 |
+| `const csm_arg_value_t *csm_arg_value_cluster_at(const csm_arg_value_t *value, size_t index)` | 返回借用字段值；非簇或越界返回 `NULL` | C 侧约定 |
+| `const csm_arg_timestamp_t *csm_arg_value_timestamp_get(const csm_arg_value_t *value)` | 返回借用的 `csm_arg_timestamp_t *`；非时间戳返回 `NULL` | C 侧约定 |
+| `const csm_arg_waveform_t *csm_arg_value_waveform_get(const csm_arg_value_t *value)` | 返回借用的 `csm_arg_waveform_t *`；非波形返回 `NULL` | C 侧约定 |
 
 ### `include/csm_arguments/variant.h`
 
@@ -446,36 +447,36 @@ typedef struct csm_arg_str_list {
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_build_td(const csm_arg_type_t *type, csm_arg_bytes_t *td_bytes)` | 把类型编码为独立 TD 字节串（大端，含名字与偶数补齐）。`type == NULL` 或 `td_bytes == NULL` 返回 `INVALID_ARGUMENT`；不支持的类型码返回 `FORMAT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.build_td` |
-| `csm_arg_status_t csm_arg_parse_td(const uint8_t *data, size_t size, size_t offset, csm_arg_type_t **type, size_t *next_offset)` | 从 `offset` 解析独立 TD，返回拥有的类型并写入下一偏移 `next_offset`。`data == NULL`（`size != 0` 时）、`type` 或 `next_offset` 为 `NULL` 返回 `INVALID_ARGUMENT`；越界、截断、计数/深度/名字不合法返回 `FORMAT` | Python `lv_variant.parse_td` |
-| `csm_arg_status_t csm_arg_build_blob(const csm_arg_value_t *value, const csm_arg_type_t *type, const csm_arg_variant_attribute_view_t *attributes, size_t attribute_count, csm_arg_bytes_t *blob)` | 把值与类型编码为完整 variant blob；`type == NULL` 时按 `value` 推导（`value == NULL` 推导为 Null 类型，可编码空 variant）；`attributes` 可空（`attribute_count == 0`），非空时每项 `blob` 必须是合法的完整 variant blob。类型/值不匹配、递归超过 64 层、属性数超过 65536、属性 blob 非法返回 `FORMAT`；`blob == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.build_blob` |
-| `csm_arg_status_t csm_arg_parse_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_parsed_variant_t *parsed)` | 解析 `offset` 处的完整 blob 为 `csm_arg_parsed_variant_t`：`type` 拥有、`data` 借用输入、`data_offset` 为数据区起始、`size` 为 blob 总长、`attributes` 为拥有的属性视图数组。结构不合法返回 `FORMAT`；输出须用 `csm_arg_parsed_variant_free()` 释放 | Python `lv_variant.parse_blob` |
+| `csm_arg_status_t csm_arg_build_td(const csm_arg_type_t *type, csm_arg_bytes_t *td_bytes)` | 把类型编码为独立 TD 字节串（大端，含名字与偶数补齐）。`type == NULL` 或 `td_bytes == NULL` 返回 `INVALID_ARGUMENT`；不支持的类型码返回 `FORMAT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
+| `csm_arg_status_t csm_arg_parse_td(const uint8_t *data, size_t size, size_t offset, csm_arg_type_t **type, size_t *next_offset)` | 从 `offset` 解析独立 TD，返回拥有的类型并写入下一偏移 `next_offset`。`data == NULL`（`size != 0` 时）、`type` 或 `next_offset` 为 `NULL` 返回 `INVALID_ARGUMENT`；越界、截断、计数/深度/名字不合法返回 `FORMAT` | C 侧约定 |
+| `csm_arg_status_t csm_arg_build_blob(const csm_arg_value_t *value, const csm_arg_type_t *type, const csm_arg_variant_attribute_view_t *attributes, size_t attribute_count, csm_arg_bytes_t *blob)` | 把值与类型编码为完整 variant blob；`type == NULL` 时按 `value` 推导（`value == NULL` 推导为 Null 类型，可编码空 variant）；`attributes` 可空（`attribute_count == 0`），非空时每项 `blob` 必须是合法的完整 variant blob。类型/值不匹配、递归超过 64 层、属性数超过 65536、属性 blob 非法返回 `FORMAT`；`blob == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
+| `csm_arg_status_t csm_arg_parse_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_parsed_variant_t *parsed)` | 解析 `offset` 处的完整 blob 为 `csm_arg_parsed_variant_t`：`type` 拥有、`data` 借用输入、`data_offset` 为数据区起始、`size` 为 blob 总长、`attributes` 为拥有的属性视图数组。结构不合法返回 `FORMAT`；输出须用 `csm_arg_parsed_variant_free()` 释放 | C 侧约定 |
 | `void csm_arg_parsed_variant_free(csm_arg_parsed_variant_t *parsed)` | 释放 `type` 与 `attributes` 数组并清零；`parsed == NULL` 安全；不释放借用的输入 | C 侧约定 |
-| `csm_arg_status_t csm_arg_blob_size(const uint8_t *data, size_t size, size_t offset, size_t *blob_size)` | 只量出 `offset` 处完整 blob 的总字节数，不构造值。非法/截断返回 `FORMAT`；`blob_size == NULL` 返回 `INVALID_ARGUMENT` | Python `lv_variant.blob_size` |
-| `csm_arg_status_t csm_arg_decode_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_value_t **value, csm_arg_type_t **type, csm_arg_decoded_attribute_t **attributes, size_t *attribute_count)` | 解析并解码完整 blob，写出拥有的值、类型、属性数组与属性个数。返回的 `value`/`type` 由调用方释放，属性数组用 `csm_arg_decoded_attributes_free()` 释放。解析或类型/值不匹配返回 `FORMAT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.decode_blob` |
+| `csm_arg_status_t csm_arg_blob_size(const uint8_t *data, size_t size, size_t offset, size_t *blob_size)` | 只量出 `offset` 处完整 blob 的总字节数，不构造值。非法/截断返回 `FORMAT`；`blob_size == NULL` 返回 `INVALID_ARGUMENT` | C 侧约定 |
+| `csm_arg_status_t csm_arg_decode_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_value_t **value, csm_arg_type_t **type, csm_arg_decoded_attribute_t **attributes, size_t *attribute_count)` | 解析并解码完整 blob，写出拥有的值、类型、属性数组与属性个数。返回的 `value`/`type` 由调用方释放，属性数组用 `csm_arg_decoded_attributes_free()` 释放。解析或类型/值不匹配返回 `FORMAT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
 | `void csm_arg_decoded_attributes_free(csm_arg_decoded_attribute_t *attributes, size_t count)` | 释放每个属性的 `name`、`value`、`type` 与数组本身；`attributes == NULL` 安全 | C 侧约定 |
-| `csm_arg_status_t csm_arg_split_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_type_t **type, csm_arg_bytes_view_t *payload)` | 解析完整 blob 并拆出根类型与数据区视图（`payload` 借用输入）；`type` 拥有。结构不合法返回 `FORMAT` | Python `lv_variant.split_blob` |
-| `csm_arg_status_t csm_arg_encode_data(const csm_arg_type_t *type, const csm_arg_value_t *value, csm_arg_bytes_t *data)` | 只编码数据区，输出拥有的字节串。类型与值不匹配、递归超过 64 层、variant 子 blob 非法返回 `FORMAT`；`type == NULL` 或 `data == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.encode_data` |
-| `csm_arg_status_t csm_arg_decode_data(const csm_arg_type_t *type, const uint8_t *data, size_t size, size_t offset, csm_arg_value_t **value, size_t *next_offset)` | 从 `offset` 处按 `type` 解码数据区，返回拥有的值并写入下一偏移 `next_offset`。越界、截断、子 blob 非法、值/类型不匹配返回 `FORMAT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.decode_data` |
-| `csm_arg_status_t csm_arg_path_components(csm_arg_str_view_t text, csm_arg_str_list_t *components)` | 把路径文本拆为 LabVIEW 路径分量列表（Windows 盘符作为第一个不带冒号的分量），输出 `items`/`count` 用 `csm_arg_str_list_free()` 释放；空文本得到 0 个分量。`components == NULL` 或视图非法返回 `INVALID_ARGUMENT` | Python `lv_variant.path_components` |
-| `csm_arg_status_t csm_arg_components_to_path(const csm_arg_str_view_t *components, size_t count, csm_arg_str_t *text)` | 把分量列表拼成路径文本并输出拥有字符串；`components == NULL && count != 0` 或 `text == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | Python `lv_variant.components_to_path` |
+| `csm_arg_status_t csm_arg_split_blob(const uint8_t *data, size_t size, size_t offset, csm_arg_type_t **type, csm_arg_bytes_view_t *payload)` | 解析完整 blob 并拆出根类型与数据区视图（`payload` 借用输入）；`type` 拥有。结构不合法返回 `FORMAT` | C 侧约定 |
+| `csm_arg_status_t csm_arg_encode_data(const csm_arg_type_t *type, const csm_arg_value_t *value, csm_arg_bytes_t *data)` | 只编码数据区，输出拥有的字节串。类型与值不匹配、递归超过 64 层、variant 子 blob 非法返回 `FORMAT`；`type == NULL` 或 `data == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
+| `csm_arg_status_t csm_arg_decode_data(const csm_arg_type_t *type, const uint8_t *data, size_t size, size_t offset, csm_arg_value_t **value, size_t *next_offset)` | 从 `offset` 处按 `type` 解码数据区，返回拥有的值并写入下一偏移 `next_offset`。越界、截断、子 blob 非法、值/类型不匹配返回 `FORMAT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
+| `csm_arg_status_t csm_arg_path_components(csm_arg_str_view_t text, csm_arg_str_list_t *components)` | 把路径文本拆为 LabVIEW 路径分量列表（Windows 盘符作为第一个不带冒号的分量），输出 `items`/`count` 用 `csm_arg_str_list_free()` 释放；空文本得到 0 个分量。`components == NULL` 或视图非法返回 `INVALID_ARGUMENT` | C 侧约定 |
+| `csm_arg_status_t csm_arg_components_to_path(const csm_arg_str_view_t *components, size_t count, csm_arg_str_t *text)` | 把分量列表拼成路径文本并输出拥有字符串；`components == NULL && count != 0` 或 `text == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY` | C 侧约定 |
 | `void csm_arg_str_list_free(csm_arg_str_list_t *list)` | 释放每个 `items[i]` 与数组并清零；`list == NULL` 安全 | C 侧约定 |
 
 ### `include/csm_arguments/api_string.h`
 
 | 函数 | 参数、返回值与错误条件 | 对应 |
 | --- | --- | --- |
-| `csm_arg_status_t csm_arg_convert_data_to_api_string_arguments(const csm_arg_value_t *data, const csm_arg_type_t *type, csm_arg_str_t *argument_string)` | 把值按 `type` 编码为 CSM API String 文本；`type == NULL` 时按 `csm_arg_type_infer()` 推导类型（`data == NULL` 视为 None，推导为 Null 类型后返回 `FORMAT`）。`data == NULL` 视为 None：Boolean 编码为 `FALSE`、字符串类编码为空串、Variant 编码为 `<HEXSTR>` 空内容，其他标量按各自转换规则处理或返回 `FORMAT`。整数超出声明类型范围、非法的簇/数组/波形结构、不支持的类型码（`EXT`/`CXT`/物理单位/Null 无 API String 等）返回 `FORMAT`；`argument_string == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY`。值的 `VARIANT` 类型走 `<HEXSTR>` 文本（`CSM_ARG_VALUE_BYTES`） | Python `api_string.convert_data_to_api_string_arguments`；VI `Data To API String Arguments.vi` |
-| `csm_arg_status_t csm_arg_convert_api_string_arguments_to_data(csm_arg_str_view_t string, const csm_arg_type_t *type, const csm_arg_value_t *prototype, csm_arg_value_t **data)` | 把 API String 文本按 `type` 解码为拥有的值。`type == NULL` 时必须给出非 `NULL` 的原型（`prototype == NULL` 或原型是 Null 值时返回 `FORMAT`）并从原型推导类型；`prototype` 可为 `NULL`，空串与缺失元素按目标类型转换或取类型默认值。文本不符合语法、类型不支持或形状不符返回 `FORMAT`；`data == NULL` 返回 `INVALID_ARGUMENT`。解码不校验整数是否落在声明类型的狭窄范围内，但超出 64 位可表示范围返回 `FORMAT` | Python `api_string.convert_api_string_arguments_to_data`；VI `Convert API String Arguments to Data(variant).vi` |
+| `csm_arg_status_t csm_arg_convert_data_to_api_string_arguments(const csm_arg_value_t *data, const csm_arg_type_t *type, csm_arg_str_t *argument_string)` | 把值按 `type` 编码为 CSM API String 文本；`type == NULL` 时按 `csm_arg_type_infer()` 推导类型（`data == NULL` 视为 None，推导为 Null 类型后返回 `FORMAT`）。`data == NULL` 视为 None：Boolean 编码为 `FALSE`、字符串类编码为空串、Variant 编码为 `<HEXSTR>` 空内容，其他标量按各自转换规则处理或返回 `FORMAT`。整数超出声明类型范围、非法的簇/数组/波形结构、不支持的类型码（`EXT`/`CXT`/物理单位/Null 无 API String 等）返回 `FORMAT`；`argument_string == NULL` 返回 `INVALID_ARGUMENT`；分配失败返回 `NO_MEMORY`。值的 `VARIANT` 类型走 `<HEXSTR>` 文本（`CSM_ARG_VALUE_BYTES`） | VI `Data To API String Arguments.vi` |
+| `csm_arg_status_t csm_arg_convert_api_string_arguments_to_data(csm_arg_str_view_t string, const csm_arg_type_t *type, const csm_arg_value_t *prototype, csm_arg_value_t **data)` | 把 API String 文本按 `type` 解码为拥有的值。`type == NULL` 时必须给出非 `NULL` 的原型（`prototype == NULL` 或原型是 Null 值时返回 `FORMAT`）并从原型推导类型；`prototype` 可为 `NULL`，空串与缺失元素按目标类型转换或取类型默认值。文本不符合语法、类型不支持或形状不符返回 `FORMAT`；`data == NULL` 返回 `INVALID_ARGUMENT`。解码不校验整数是否落在声明类型的狭窄范围内，但超出 64 位可表示范围返回 `FORMAT` | VI `Convert API String Arguments to Data(variant).vi` |
 
 ## 空串与原型语义
 
 `csm_arg_convert_api_string_arguments_to_data()` 的 `prototype` 是 API String 解码的原型值；
-`type == NULL` 时原型同时用于推导目标类型。规则与 Python 参考实现一致：
+`type == NULL` 时原型同时用于推导目标类型。规则如下：
 
 - 空串（去除两端 ASCII 空白后为空）对 Boolean、Integer、Float、Complex、Enum 把
-  `prototype` 按该类型的转换规则规整后返回（对应 Python 的 `bool(prototype)` /
-  `int(prototype)` / `float(prototype)` / `complex(prototype)` / `int(prototype)`）；
+  `prototype` 按该类型的转换规则规整后返回（布尔、整数、浮点、复数分别按各自类型转换，
+  Enum 按整数转换）；
   `prototype` 为 `NULL` 时返回对应类型的默认值。例如整数原型可以是布尔、整数、整值浮点
   或数字文本，浮点原型按数值转换，转换失败返回 `CSM_ARG_ERROR_FORMAT`。
 - 空串对 Array 直接返回 `prototype`；`prototype == NULL` 时返回空数组。
@@ -535,34 +536,34 @@ typedef struct csm_arg_str_list {
 不会越界读、不会因声明超大计数而长时间循环或大块分配。相关回归测试在
 `tests/test_robustness.c`、`tests/test_variant.c`、`tests/test_api_string.c` 等文件中。
 
-## 与 Python API 的映射
+## 与 LabVIEW VI 的映射
 
-| C 函数 | Python | LabVIEW |
-| --- | --- | --- |
-| `csm_arg_argument_type` | `protocol.argument_type` | `CSM - Argument Type.vi` |
-| `csm_arg_split_argument_type` | 内部 `protocol._split_argument_type` | 同上 |
-| `csm_arg_make_string_arguments_safe` | `SafeStr.make_string_arguments_safe` | `CSM - Make String Arguments Safe.vi` |
-| `csm_arg_revert_arguments_safe_string` | `SafeStr.revert_arguments_safe_string` | `CSM - Revert Arguments-Safe String.vi` |
-| `csm_arg_convert_error_to_argument` | `ErrorStr.convert_error_to_argument` | `CSM - Convert Error to Argument.vi` |
-| `csm_arg_convert_argument_to_error` | `ErrorStr.convert_argument_to_error` | `CSM - Convert Argument to Error.vi` |
-| `csm_arg_convert_data_to_hexstr` | `HexStr.convert_data_to_hexstr` | `CSM - Convert Data to HexStr.vi` |
-| `csm_arg_convert_hexstr_to_data` | `HexStr.convert_hexstr_to_data` | `CSM - Convert HexStr to Data.vi` |
-| `csm_arg_convert_massdata_to_argument` | `MassData.convert_massdata_to_argument` | `CSM - Convert MassData to Argument.vim` |
-| `csm_arg_convert_massdata_to_argument_with_datatype` | `MassData.convert_massdata_to_argument_with_datatype` | `CSM - Convert MassData to Argument With DataType.vim` |
-| `csm_arg_convert_argument_to_massdata` | `MassData.convert_argument_to_massdata` | `CSM - Convert Argument to MassData.vim` |
-| `csm_arg_massdata_data_type_string` | `MassData.massdata_data_type_string` | `CSM - MassData Data Type String.vi` |
-| `csm_arg_config_massdata_parameter_cache_size` | `MassData.config_massdata_parameter_cache_size` | `CSM - Config MassData Parameter Cache Size.vi` |
-| `csm_arg_massdata_parameter_status` | `MassData.massdata_parameter_status` | `CSM - MassData Parameter Status.vi` |
-| `csm_arg_convert_data_to_api_string_arguments` | `api_string.convert_data_to_api_string_arguments` | `Data To API String Arguments.vi` |
-| `csm_arg_convert_api_string_arguments_to_data` | `api_string.convert_api_string_arguments_to_data` | `Convert API String Arguments to Data(variant).vi` |
-| `csm_arg_build_td` / `csm_arg_parse_td` | `lv_variant.build_td` / `lv_variant.parse_td` | 类型字符串（`Variant To Flattened String` 等） |
-| `csm_arg_build_blob` / `csm_arg_parse_blob` / `csm_arg_decode_blob` | `lv_variant.build_blob` / `parse_blob` / `decode_blob` | `Flatten To String` / `Variant To Flattened String` |
-| `csm_arg_blob_size` / `csm_arg_split_blob` | `lv_variant.blob_size` / `split_blob` | 同上 |
-| `csm_arg_encode_data` / `csm_arg_decode_data` | `lv_variant.encode_data` / `decode_data` | variant 数据区字节 |
-| `csm_arg_path_components` / `csm_arg_components_to_path` | `lv_variant.path_components` / `components_to_path` | Path 数据区 |
-| `csm_arg_type_infer` | `lv_variant.infer` | 按值推断类型 |
-| `csm_arg_checked_array_shape` | `lv_variant.checked_array_shape` | 数组成员数/形状校验 |
-| `csm_arg_type_*` 构造与查询 | `lv_variant` 类型单例与 `array_of` / `cluster_of` / `enum_of` / `waveform_of` / `named` | variant 类型信息 |
-| `csm_arg_value_*` 构造、追加、访问 | `datatypes.LVError` / `LVTimestamp` / `LVWaveform` 与 Python 原生值 | 各类型 LabVIEW 值 |
-| `csm_arg_empty_variant_blob` | `datatypes.EMPTY_VARIANT_BLOB` | 空 variant（20 字节） |
-| 状态码、`csm_arg_last_error`、`*_free` / `*_release` | 异常 `ArgumentFormatError` 与 Python 垃圾回收 | `error in` / `error out` 端子 |
+| C 函数 | LabVIEW |
+| --- | --- |
+| `csm_arg_argument_type` | `CSM - Argument Type.vi` |
+| `csm_arg_split_argument_type` | 同上 |
+| `csm_arg_make_string_arguments_safe` | `CSM - Make String Arguments Safe.vi` |
+| `csm_arg_revert_arguments_safe_string` | `CSM - Revert Arguments-Safe String.vi` |
+| `csm_arg_convert_error_to_argument` | `CSM - Convert Error to Argument.vi` |
+| `csm_arg_convert_argument_to_error` | `CSM - Convert Argument to Error.vi` |
+| `csm_arg_convert_data_to_hexstr` | `CSM - Convert Data to HexStr.vi` |
+| `csm_arg_convert_hexstr_to_data` | `CSM - Convert HexStr to Data.vi` |
+| `csm_arg_convert_massdata_to_argument` | `CSM - Convert MassData to Argument.vim` |
+| `csm_arg_convert_massdata_to_argument_with_datatype` | `CSM - Convert MassData to Argument With DataType.vim` |
+| `csm_arg_convert_argument_to_massdata` | `CSM - Convert Argument to MassData.vim` |
+| `csm_arg_massdata_data_type_string` | `CSM - MassData Data Type String.vi` |
+| `csm_arg_config_massdata_parameter_cache_size` | `CSM - Config MassData Parameter Cache Size.vi` |
+| `csm_arg_massdata_parameter_status` | `CSM - MassData Parameter Status.vi` |
+| `csm_arg_convert_data_to_api_string_arguments` | `Data To API String Arguments.vi` |
+| `csm_arg_convert_api_string_arguments_to_data` | `Convert API String Arguments to Data(variant).vi` |
+| `csm_arg_build_td` / `csm_arg_parse_td` | 类型字符串（`Variant To Flattened String` 等） |
+| `csm_arg_build_blob` / `csm_arg_parse_blob` / `csm_arg_decode_blob` | `Flatten To String` / `Variant To Flattened String` |
+| `csm_arg_blob_size` / `csm_arg_split_blob` | 同上 |
+| `csm_arg_encode_data` / `csm_arg_decode_data` | variant 数据区字节 |
+| `csm_arg_path_components` / `csm_arg_components_to_path` | Path 数据区 |
+| `csm_arg_type_infer` | 按值推断类型 |
+| `csm_arg_checked_array_shape` | 数组成员数/形状校验 |
+| `csm_arg_type_*` 构造与查询 | variant 类型信息 |
+| `csm_arg_value_*` 构造、追加、访问 | 各类型 LabVIEW 值 |
+| `csm_arg_empty_variant_blob` | 空 variant（20 字节） |
+| 状态码、`csm_arg_last_error`、`*_free` / `*_release` | `error in` / `error out` 端子 |

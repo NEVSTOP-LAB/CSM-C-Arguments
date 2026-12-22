@@ -19,11 +19,10 @@
 | `tests/test_*.c` | 9 个 C 测试可执行程序 |
 | `tests/test_util.h` | 测试断言宏与十六进制/字符串比较辅助 |
 | `tests/labview_case_builders.h` | 按样本键构造公共类型与值的共享构造器 |
-| `tests/samples/` | 由 Python 参考仓库导出的 LabVIEW 实测样本 C 头文件（生成物） |
-| `tools/export_labview_samples.py` | 从参考仓库导出样本头文件 |
+| `tests/samples/` | LabVIEW 实测样本 C 头文件（仓库自有、手工维护的基线） |
 | `tools/update_massdata_core.py` | 更新 vendored `csm_massdata` 核心 |
 | `scripts/` | `zig-cc.sh`（glibc 2.17 目标编译包装）、`check_linux_glibc.sh`、`check_linux_runtime_deps.sh`、`check_windows_runtime_deps.ps1` |
-| `docs/` | 编码格式、variant 格式、C 接口、开发与 LabVIEW 验证文档 |
+| `docs/` | 编码格式、variant 格式、C 接口、多语言封装、开发与 LabVIEW 验证文档 |
 | `.github/workflows/` | 自托管 runner 上的 CI 工作流 |
 | `CMakeLists.txt` | 顶层构建定义（CMake 3.16+、C11） |
 | `README.md`、`CONTRIBUTING.md`、`LICENSE` | 项目说明、贡献指南与 MIT 许可 |
@@ -100,7 +99,7 @@ cmake --install build --prefix build/install
 | `test_variant` | 类型描述符、值对象、TD/blob/数据区编解码、路径转换与解析/编码边界 | `unit` |
 | `test_hexstr` | HEXSTR 编解码与 `with_type`、属性、错误路径 | `unit` |
 | `test_api_string` | API String 全类型行为、文本格式、原型/默认值、枚举匹配、时间戳格式与时区、数组/簇/波形、畸形文本与边界 | `unit` |
-| `test_interop_samples` | 从参考仓库导出的 LabVIEW 实测样本（variant、SAFESTR、ERRSTR、HEXSTR、API String） | `interop` |
+| `test_interop_samples` | `tests/samples/` 中的 LabVIEW 实测样本（variant、SAFESTR、ERRSTR、HEXSTR、API String） | `interop` |
 | `test_type_coverage` | 类型用例表的全类型编解码覆盖与差异清单 | `interop` |
 | `test_robustness` | 畸形、截断、随机化输入与类型/值不匹配的健壮性 | `robustness` |
 | `test_thread_safety` | `csm_arg_last_error()` 线程局部隔离、共享类型/值原子引用计数、并发编解码与本地时间转换 | `unit`、`thread` |
@@ -192,27 +191,16 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
 > 产物由 MinGW 构建，`msvcrt.dll` 是 Windows 自带系统库；若需要只导入 `KERNEL32.dll`，
 > 可用 MSVC 静态 CRT（`/MT`）本地构建，同样通过运行时依赖检查。
 
-## 样本与参考实现
+## LabVIEW 实测样本
 
-LabVIEW 实测基线来自
-[CSM-Python-Arguments](https://github.com/NEVSTOP-LAB/CSM-Python-Arguments) 仓库中的样本
-模块（`tests/labview_*_samples.py`、`tests/labview_type_cases.py`、
-`tests/labview_api_string_cases.py`）。本仓库通过 `tools/export_labview_samples.py` 把它们
-转换为自包含的 C 头文件：
+`tests/samples/*.h` 是仓库自有、手工维护的 LabVIEW 实测基线：
 
-```bash
-python tools/export_labview_samples.py --reference <参考仓库检出目录>
-```
+- `variant_samples.h` 含 24 个 LabVIEW variant 样本的 `blob_hex`、`data_hex`、`td_hex`。
+- `type_cases.h` 含 43 个类型用例键、可被 AIXML 常量表达的键、HEXSTR 编/解码样本、API
+  String 编码/格式/往返/逐值编码样本、浮点编码样本、枚举匹配样本与差异清单。
+- `safestr_samples.h` / `errstr_samples.h` 含对应编码方案的双向样本。
 
-- `--reference` 默认解析为从仓库根向外的同级任务目录（具体路径随工作区布局变化时请
-  显式传入）；`--out-dir` 默认是 `tests/samples`。
-- 生成文件：`tests/samples/variant_samples.h`、`tests/samples/type_cases.h`、
-  `tests/samples/safestr_samples.h`、`tests/samples/errstr_samples.h`。每个文件头部带有
-  “由 `tools/export_labview_samples.py` 生成，不要手改”的注释。
-- `variant_samples.h` 含 24 个 LabVIEW variant 样本的 `blob_hex`、`data_hex`、`td_hex`；
-  `type_cases.h` 含 43 个类型用例键、可被 AIXML 常量表达的键、HEXSTR 编/解码样本、API
-  String 编码/格式/往返样本、浮点编码样本、枚举匹配样本与差异清单；
-  `safestr_samples.h` / `errstr_samples.h` 含对应编码方案的双向样本。
+各表的样本数量与覆盖范围见 [`labview-verification.md`](labview-verification.md)。
 
 测试通过 `tests/labview_case_builders.h` 按样本键构造公共类型与值：`lv_type(key)`、
 `lv_value(key)` 支持 43 个类型用例键、`sample:<key>`（24 个 variant 样本的命名类型/值）、
@@ -220,6 +208,22 @@ python tools/export_labview_samples.py --reference <参考仓库检出目录>
 类型与值都由调用方拥有，使用 `csm_arg_type_release()` / `csm_arg_value_release()` 释放。
 构造器还提供数组、簇、枚举、波形与命名类型辅助函数，测试不依赖 LabVIEW 运行时，仅对照
 固定下来的实测基线断言。
+
+### 新增或调整样本
+
+样本必须来自 LabVIEW 的实测输出，不由 C 实现的输出反推。
+
+1. 在 LabVIEW 中用探针 VI 取得实测结果（blob、HEXSTR、API String 文本、SAFESTR/ERRSTR 参数等）。
+2. 把结果追加到对应头文件的样本表；头文件注释里的样本数量同步更新。
+3. 新增类型用例键时：
+   - 把键加入 `LV_TYPE_CASE_KEYS`（可用 AIXML 常量表达的再加入 `LV_TYPE_CASE_EXPRESSIBLE_KEYS`）。
+   - 补齐 `LV_HEXSTR_DECODE`（以及可表达时的 `LV_HEXSTR_ENCODE`）与 API String 样本；
+     测试断言这些表的数量与键集合互相一致。
+   - 在 `tests/labview_case_builders.h` 增加该键的类型与值构造。
+4. C 实现与实测行为刻意不同时，把键与原因写入 `LV_API_ENCODE_DIVERGENCES`、
+   `LV_API_FORMAT_DIVERGENCES` 或 `LV_API_ROUNDTRIP_DIVERGENCES`，并在
+   [`labview-verification.md`](labview-verification.md) 的差异清单中补充说明。
+5. 运行 `ctest -L interop`（以及全部测试）确认通过。
 
 ## 更新 vendored csm_massdata 核心
 
@@ -267,8 +271,8 @@ python tools/update_massdata_core.py [--repo NEVSTOP-LAB/CSM-MassData-Parameter-
    以及该类型自己的文本语法校验。
 5. 补充测试：更新 `tests/labview_case_builders.h` 的样本键与构造，新增/更新
    `tests/test_variant.c`、`tests/test_api_string.c`、`tests/test_type_coverage.c`、
-   `tests/test_robustness.c`；如需 LabVIEW 实测基线，先在参考仓库补充样本，再用
-   `tools/export_labview_samples.py` 重新导出 `tests/samples/`。
+   `tests/test_robustness.c`；如需 LabVIEW 实测基线，按上文“新增或调整样本”更新
+   `tests/samples/`。
 6. 同步文档：`README.md` 的支持范围与数据类型对应、`docs/argument-encoding.md` 的文本
    格式、`docs/variant-binary-format.md` 的类型码/数据区/边界、`docs/c-api.md` 的接口与
    映射、`docs/labview-verification.md` 的实测结论（如有变化）。
@@ -282,6 +286,6 @@ python tools/update_massdata_core.py [--repo NEVSTOP-LAB/CSM-MassData-Parameter-
 3. 在顶层 `CMakeLists.txt` 的 `CSM_ARGUMENTS_SOURCES` 注册新源文件；如新增公共头，
    确认 `include/csm_arguments.h` 包含它。
 4. 在 `tests/` 新增该方案的测试目标（在 `tests/CMakeLists.txt` 添加）或并入合适测试文件，
-   并在需要时从参考仓库导出 LabVIEW 实测样本。
+   并在需要时把 LabVIEW 实测样本加入 `tests/samples/`。
 5. 更新 `README.md` 支持范围与 VI 对应表、`docs/argument-encoding.md`、`docs/c-api.md`；
    若涉及新的二进制格式，新增或扩展 `docs/variant-binary-format.md`。

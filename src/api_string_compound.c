@@ -42,7 +42,7 @@ static csm_arg_status_t api_new_value_failed(csm_arg_value_t *value, csm_arg_val
 /* Look up field `index` / `name` in a cluster-like value.
  * CLUSTER values are searched by exact name first (when the name is non-empty)
  * and fall back to the positional index; ARRAY values are positional; None has
- * no fields. Other scalar kinds are rejected like Python cluster_field. */
+ * no fields. Other scalar kinds are rejected. */
 static csm_arg_status_t api_cluster_get_field(const csm_arg_value_t *value, size_t index,
                                               csm_arg_str_view_t name,
                                               const csm_arg_value_t **out, int *found)
@@ -645,7 +645,7 @@ static void api_suffix_dfs(const csm_arg_type_t *cluster_type, csm_arg_str_view_
     }
 }
 
-/* Python cluster._resolve_path. Returns 1 and fills path when uniquely found. */
+/* Resolve a (possibly nested) field path. Returns 1 and fills path when uniquely found. */
 static int api_resolve_path(const csm_arg_type_t *cluster_type, csm_arg_str_view_t tag,
                             api_cluster_path_t *path_out)
 {

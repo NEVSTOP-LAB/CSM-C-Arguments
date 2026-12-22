@@ -648,7 +648,7 @@ int csm_arg_type_equal(const csm_arg_type_t *left, const csm_arg_type_t *right)
 }
 
 /* ---------------------------------------------------------------------------
- * 数组形状校验（Python lvtype.checked_array_shape）
+ * 数组形状校验
  * ------------------------------------------------------------------------- */
 
 static int value_is_none(const csm_arg_value_t *value)
@@ -729,7 +729,7 @@ static csm_arg_status_t check_shape_rec(const csm_arg_value_t *value, uint16_t n
 csm_arg_status_t csm_arg_checked_array_shape(const csm_arg_value_t *value, uint16_t ndims,
                                              int64_t *shape_out)
 {
-    /* Python 对 ndims == 0 走 ndims <= 1 的分支：None -> [0]，标量/序列 -> 长度，
+    /* ndims == 0 时按 ndims <= 1 的规则取尺寸：None -> [0]，标量/序列 -> 长度，
      * 不检查元素的嵌套层数，因而永不报错；此时不报告形状（shape_out 可为 NULL）。 */
     if (ndims == 0u) {
         return CSM_ARG_OK;
@@ -741,7 +741,7 @@ csm_arg_status_t csm_arg_checked_array_shape(const csm_arg_value_t *value, uint1
 }
 
 /* ---------------------------------------------------------------------------
- * 类型推断（Python lvtype._infer）
+ * 类型推断
  * ------------------------------------------------------------------------- */
 
 static csm_arg_status_t infer_value(const csm_arg_value_t *value, unsigned depth,

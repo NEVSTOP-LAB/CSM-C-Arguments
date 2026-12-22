@@ -17,7 +17,7 @@ int csm_arg__is_string_like(uint8_t type_code);
 int csm_arg__is_enum_type_code(uint8_t type_code);
 /* 返回 FIXED_DATA_SIZE[type_code]；不在表内返回 -1。 */
 int csm_arg__fixed_data_size(uint8_t type_code);
-/* Python bounds.min_data_size；簇字段求和饱和到 SIZE_MAX。 */
+/* 类型的最小数据区字节数；簇字段求和饱和到 SIZE_MAX。 */
 size_t csm_arg__min_data_size(const csm_arg_type_t *type);
 
 /* ---- 大端读写 ---- */
@@ -83,7 +83,7 @@ static inline csm_arg_status_t csm_arg__buf_append_f32(csm_arg_buf_t *buf, float
     return csm_arg__buf_append_u32(buf, bits);
 }
 
-/* ---- 边界检查（Python bounds） ---- */
+/* ---- 边界检查 ---- */
 
 csm_arg_status_t csm_arg__check_depth(unsigned depth);
 csm_arg_status_t csm_arg__check_available(size_t size, size_t offset, uint64_t length,
@@ -92,7 +92,7 @@ csm_arg_status_t csm_arg__check_count(uint64_t count, size_t unit, int64_t remai
                                       const char *what);
 csm_arg_status_t csm_arg__check_text_length(int64_t length, int64_t remaining, const char *what);
 
-/* ---- TD 编解码（Python typedef） ---- */
+/* ---- TD 编解码 ---- */
 
 csm_arg_status_t csm_arg__build_td_at(const csm_arg_type_t *type, int record,
                                       const uint16_t *child_indices, size_t child_count,
@@ -108,7 +108,7 @@ csm_arg_status_t csm_arg__parse_record_table(const uint8_t *data, size_t size, s
                                              uint32_t count, csm_arg_type_t **root,
                                              size_t *next_offset);
 
-/* ---- 数据区编解码（Python data） ---- */
+/* ---- 数据区编解码 ---- */
 
 csm_arg_status_t csm_arg__encode_data_at(const csm_arg_type_t *type, const csm_arg_value_t *value,
                                          unsigned depth, csm_arg_buf_t *out);
@@ -118,7 +118,7 @@ csm_arg_status_t csm_arg__decode_data_at(const csm_arg_type_t *type, const uint8
 csm_arg_status_t csm_arg__data_end(const csm_arg_type_t *type, const uint8_t *data, size_t size,
                                    size_t offset, unsigned depth, size_t *end);
 
-/* ---- 完整 blob（Python blob） ---- */
+/* ---- 完整 blob ---- */
 
 typedef struct csm_arg_blob_parts {
     csm_arg_type_t *type; /* owned */

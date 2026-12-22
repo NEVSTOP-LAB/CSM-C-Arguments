@@ -6,7 +6,7 @@
 - 支持 C11 的编译器：Windows 上使用 MSVC 或 MinGW-w64（MSYS2），Linux 上使用 GCC
   或 Clang。
 - 构建测试不需要第三方 C 库；线程库与数学库由系统提供。
-- 仅当需要重新导出 LabVIEW 样本或更新 vendored MassData 核心时，需要 Python 3
+- 仅当需要更新 vendored MassData 核心（`tools/update_massdata_core.py`）时，需要 Python 3
   （仅使用标准库）。
 
 ## 构建与测试
@@ -39,7 +39,7 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 | `tests/test_variant.c` | 类型/值模型、TD/blob/数据区编解码与边界 |
 | `tests/test_hexstr.c` | HEXSTR 编解码、属性与错误路径 |
 | `tests/test_api_string.c` | API String 全类型文本编解码、枚举匹配、时间戳、数组/簇/波形 |
-| `tests/test_interop_samples.c` | 导出的 LabVIEW 实测样本回归 |
+| `tests/test_interop_samples.c` | `tests/samples/` 中 LabVIEW 实测样本回归 |
 | `tests/test_type_coverage.c` | 全类型覆盖与差异清单 |
 | `tests/test_robustness.c` | 畸形、截断、随机输入与类型/值不匹配的健壮性 |
 | `tests/test_thread_safety.c` | 线程局部错误消息、原子引用计数、并发编解码与本地时间转换 |
@@ -50,7 +50,7 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 
 ### 产物兼容性检查
 
-共享库会被 LabVIEW、Python、C# 等第三方进程直接加载，交付前按目标基线构建并检查：
+各语言封装模块（LabVIEW、Python、C# 等）会直接加载共享库，交付前按目标基线构建并检查：
 
 ```bash
 # Linux x64：glibc 2.17 符号基线 + 仅系统库依赖（Zig 构建方式见 docs/development.md）
@@ -63,10 +63,14 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
 
 ## 代码与文档约定
 
+- 本库是 CSM 参数编解码的核心实现；其他语言的模块通过封装本库的 dll/so 实现功能，不各自
+  复刻编解码。文档与注释不得把其他语言的实现描述为“参考实现”；行为基线是 `tests/samples/`
+  中的 LabVIEW 实测样本。
 - 使用 C11，不开编译器扩展；保持 MSVC `/W4` 与 GCC/Clang `-Wall -Wextra -Wpedantic`
   下无警告。
 - 公共接口、错误码、所有权与格式规则以 `include/csm_arguments/*.h` 为准；改动公共头时
-  同步更新 `docs/c-api.md`、相关格式文档与测试。
+  同步更新 `docs/c-api.md`、[`docs/wrapper-guide.md`](docs/wrapper-guide.md)、相关格式
+  文档与测试。
 - 注释只描述当前契约与行为事实（输入校验、所有权、边界、错误码），不写历史决策、变更
   记录或版本号；注释使用中文。
 - 所有文本按长度限定字节串处理，只做 ASCII 大小写比较与 ASCII 空白裁剪；不要在实现中
@@ -87,7 +91,8 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
   --output-on-failure` 全绿）；不要在测试未通过时提交。
 - 涉及格式、接口、样本或构建矩阵的改动，同一提交中同步更新 `docs/`、`README.md` 与
   相关测试；PR 说明写清背景、改动、关键决策与验证结果。
-- 不要手改 `tests/samples/*.h` 生成物；样本变更通过导出脚本重新生成并一起提交。
+- `tests/samples/*.h` 是手工维护的 LabVIEW 实测基线；只记录 LabVIEW 的实测输出，不用 C
+  实现的输出反推样本。
 
 ## 新增类型或编码方案
 
@@ -104,30 +109,31 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
    `tests/test_*.c` 增加正向、边界与畸形输入用例；在 `tests/CMakeLists.txt` 注册（如新增
    测试目标）。
 6. 文档：同步 `README.md`、`docs/argument-encoding.md`、`docs/variant-binary-format.md`、
-   `docs/c-api.md`，必要时更新 `docs/labview-verification.md`。若需要 LabVIEW 实测基线，
-   先更新参考仓库样本并走下面的样本导出流程。
+   `docs/c-api.md`、`docs/wrapper-guide.md`，必要时更新 `docs/labview-verification.md`。
+   若需要 LabVIEW 实测基线，按下面的“维护 LabVIEW 实测样本”更新 `tests/samples/`。
 
 完整步骤与文件职责见 [`docs/development.md`](docs/development.md)。
 
-## 样本导出流程
+## 维护 LabVIEW 实测样本
 
-LabVIEW 实测样本托管在
-[CSM-Python-Arguments](https://github.com/NEVSTOP-LAB/CSM-Python-Arguments) 仓库；修改样本
-时先在参考仓库更新并通过其测试，再在本仓库重新导出：
+`tests/samples/` 下的头文件是仓库自有的 LabVIEW 实测基线，直接编辑：
 
-```bash
-python tools/export_labview_samples.py --reference <参考仓库检出目录> --out-dir tests/samples
-```
+- `tests/samples/variant_samples.h`
+- `tests/samples/type_cases.h`
+- `tests/samples/safestr_samples.h`
+- `tests/samples/errstr_samples.h`
 
-脚本把参考仓库的 `tests/labview_*_samples.py`、`tests/labview_type_cases.py`、
-`tests/labview_api_string_cases.py` 与差异清单转换为：
-`tests/samples/variant_samples.h`、`tests/samples/type_cases.h`、
-`tests/samples/safestr_samples.h`、`tests/samples/errstr_samples.h`。导出后：
+流程：
 
-1. 检查生成文件的差异，确认变化只来自预期的参考样本。
-2. 重新构建并运行 `ctest --test-dir build -C Release --output-on-failure`（重点
+1. 在 LabVIEW 中取得实测结果，追加到对应样本表，并同步头文件注释中的样本数量。
+2. 新增类型用例键时，同步键表、HEXSTR / API String 样本与 `tests/labview_case_builders.h`
+   的构造。
+3. C 实现与实测行为刻意不同时，写入差异清单并在 `docs/labview-verification.md` 说明。
+4. 重新构建并运行 `ctest --test-dir build -C Release --output-on-failure`（重点
    `test_interop_samples` 与 `test_type_coverage`）。
-3. 将生成文件与必要的测试/文档修改一起提交。
+5. 将样本与必要的测试/文档修改一起提交。
+
+详细说明见 [`docs/development.md`](docs/development.md) 的“LabVIEW 实测样本”。
 
 ## 更新 vendored csm_massdata 核心
 

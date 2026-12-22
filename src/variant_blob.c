@@ -204,7 +204,7 @@ csm_arg_status_t csm_arg__parse_blob_parts(const uint8_t *data, size_t size, siz
 }
 
 /* ---------------------------------------------------------------------------
- * blob_size（Python blob.blob_size）
+ * blob_size
  * ------------------------------------------------------------------------- */
 
 csm_arg_status_t csm_arg__blob_size_at(const uint8_t *data, size_t size, size_t offset,
@@ -260,7 +260,7 @@ csm_arg_status_t csm_arg__blob_size_at(const uint8_t *data, size_t size, size_t 
 }
 
 /* ---------------------------------------------------------------------------
- * decode_blob（Python blob.decode_blob）
+ * decode_blob
  * ------------------------------------------------------------------------- */
 
 static csm_arg_status_t decode_blob_at(const uint8_t *data, size_t size, size_t offset,

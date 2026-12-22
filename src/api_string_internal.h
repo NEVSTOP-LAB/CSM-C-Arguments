@@ -23,17 +23,17 @@ csm_arg_status_t api_string__sb_append_view(api_sb_t *sb, csm_arg_str_view_t vie
 csm_arg_status_t api_string__sb_take(api_sb_t *sb, csm_arg_str_t *out);
 
 /* Shared type/value predicates. A NULL pointer and a value of kind NULL both
- * represent Python None. */
+ * represent None. */
 int api_string__value_is_none(const csm_arg_value_t *value);
 int api_string__type_is_array(const csm_arg_type_t *type);
 int api_string__type_is_cluster(const csm_arg_type_t *type);
 
-/* Python datatypes.timestamp_of for a TIMESTAMP value or numeric seconds. */
+/* Converts a TIMESTAMP value or numeric seconds to a timestamp. */
 csm_arg_status_t api_string__timestamp_from_value(const csm_arg_value_t *value,
                                                   csm_arg_timestamp_t *out);
 
-/* Internal dispatch mirroring convert.data_to_api_string /
- * convert.api_string_to_data. `depth` guards recursive container types. */
+/* Internal dispatch for the two public API String conversions. `depth` guards
+ * recursive container types. */
 csm_arg_status_t api_string__data_to_api_string(const csm_arg_value_t *data,
                                                 const csm_arg_type_t *type, unsigned depth,
                                                 csm_arg_str_t *out);

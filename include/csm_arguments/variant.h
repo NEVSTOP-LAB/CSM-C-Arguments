@@ -68,7 +68,7 @@ CSM_ARGUMENTS_API csm_arg_status_t csm_arg_split_blob(const uint8_t *data, size_
                                                       size_t offset, csm_arg_type_t **type,
                                                       csm_arg_bytes_view_t *payload);
 
-/* Data area codec (Python lv_variant.encode_data / decode_data). */
+/* Data area codec. */
 CSM_ARGUMENTS_API csm_arg_status_t csm_arg_encode_data(const csm_arg_type_t *type,
                                                        const csm_arg_value_t *value,
                                                        csm_arg_bytes_t *data);

@@ -93,12 +93,11 @@ CSM_ARGUMENTS_API csm_arg_str_view_t csm_arg_type_enum_item(const csm_arg_type_t
 CSM_ARGUMENTS_API int csm_arg_type_equal(const csm_arg_type_t *left,
                                          const csm_arg_type_t *right);
 
-/* Infer the type from a value (Python lv_variant.lvtype.infer). A NULL value is
- * None and infers Null. */
+/* Infer the type from a value. A NULL value is None and infers Null. */
 CSM_ARGUMENTS_API csm_arg_status_t csm_arg_type_infer(const csm_arg_value_t *value,
                                                       csm_arg_type_t **type);
 
-/* Validate the shape of an array value (Python checked_array_shape).
+/* Validate the shape of an array value.
  * shape_out must hold at least ndims int64 entries; for ndims == 0 it may be
  * NULL and the shape is not reported. Returns CSM_ARG_ERROR_FORMAT for a
  * ragged value or a nesting depth that differs from ndims. */

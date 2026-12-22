@@ -138,7 +138,7 @@ csm_arg_status_t csm_arg_convert_argument_to_massdata(csm_arg_str_view_t argumen
     }
 
     /* Copy as a NUL-terminated C string; bytes after an embedded NUL are
-     * ignored, matching Python ctypes c_char_p truncation. */
+     * ignored. */
     effective_len = argument.len;
     nul = (const char *)memchr(argument.data, '\0', argument.len);
     if (nul != NULL) {

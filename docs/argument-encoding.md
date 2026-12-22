@@ -5,8 +5,8 @@ CSM 中参数与返回值统一以字符串承载。字符串的第一段可以�
 输出文本：输入是 `csm_arg_str_view_t`（指针 + 长度，不要求 NUL 结尾），输出是调用方拥有、
 额外以 NUL 结尾的 `csm_arg_str_t`（NUL 不计入 `len`）。
 
-所有数据与格式校验失败返回 `CSM_ARG_ERROR_FORMAT`（对应 Python 参考实现的
-`ArgumentFormatError`），错误详情从 `csm_arg_last_error()` 读取；空指针等调用错误返回
+所有数据与格式校验失败返回 `CSM_ARG_ERROR_FORMAT`，错误详情从 `csm_arg_last_error()`
+读取；空指针等调用错误返回
 `CSM_ARG_ERROR_INVALID_ARGUMENT`，分配失败返回 `CSM_ARG_ERROR_NO_MEMORY`。C 侧不抛异常。
 
 ## 编码方案
@@ -156,8 +156,8 @@ MassData 参数只保存数据在环形缓冲区中的位置、长度与可选�
 
 > [!NOTE]
 > 本库直接静态链接 vendored 的 `csm_massdata` 共享核心（ABI v2，见
-> `src/third_party/csm_massdata/`），与 LabVIEW / C# / Python 共享同一份区域。C 侧不提供
-> 进程内环形缓冲区回退，也不读取 `CSM_MASSDATA_BACKEND` 环境变量；共享核心返回失败时
+> `src/third_party/csm_massdata/`），与 LabVIEW 等其他进程共享同一份区域。C 侧不提供
+> 进程内环形缓冲区回退，也不读取环境变量切换后端；共享核心返回失败时
 > 统一映射为 `CSM_ARG_ERROR_FORMAT`，并在 `csm_arg_last_error()` 消息中注明核心状态名与
 > 编号。
 
@@ -214,11 +214,11 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
   提供 `prototype` 并从原型推导类型）。空串与缺失元素取 `prototype`，未提供时将各字段/元素
   初始化为类型默认值（Boolean 为 false、数值为 0、字符串为空串、Array 为空数组、Cluster
   递归默认值、Variant 为空 variant blob、Timestamp 为 1904 纪元、Waveform 为默认波形）。
-- 与 Python 实现的差异：整数统一为 64 位，API String 整数文本超出 64 位可表示范围时返回
-  `CSM_ARG_ERROR_FORMAT`；`U64` 最大值以无符号值承载；时间戳解码返回 `csm_arg_timestamp_t`。
+- C 侧整数统一为 64 位：API String 整数文本超出 64 位可表示范围时返回
+  `CSM_ARG_ERROR_FORMAT`，`U64` 最大值以无符号值承载，时间戳解码返回 `csm_arg_timestamp_t`。
 
-与 LabVIEW 实测不一致的地方（C 实现沿用 Python 参考实现及上游文档化的行为，校验更严格；
-详见 `docs/labview-verification.md` 与参考仓库的 `labview/README.md`）：
+与 LabVIEW 实测不一致的地方（C 实现的校验更严格，详见
+[`labview-verification.md`](labview-verification.md)）：
 
 - 非零原型配空串时 LabVIEW 返回类型默认值，C 按原型值返回。
 - 无法解析的标量文本 LabVIEW 返回 0 不报错，C 返回 `CSM_ARG_ERROR_FORMAT`。
@@ -235,7 +235,7 @@ C 入口：`csm_arg_convert_data_to_api_string_arguments()` /
 - `CSG` 解码：LabVIEW 的 `Convert API String Arguments to Data(variant).vi` 输出统一重建为
   `CDB`（双精度分量），不保留单精度类型；C 沿用 `SGL` 的解码规则收窄到单精度。
 - `uint64` 枚举在 LabVIEW variant 中不可表达（常量被当作数值）；三维数组 LabVIEW 报
-  `Array Dim > 2`；C 与 Python 一致按类型表处理，三维数组拒绝。
+  `Array Dim > 2`；C 按类型表处理，三维数组拒绝。
 
 ## 类型标记提取
 

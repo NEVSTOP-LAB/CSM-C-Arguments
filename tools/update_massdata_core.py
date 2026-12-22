@@ -83,7 +83,7 @@ def main():
         "MassData 共享核心的 C 源码，来自 `%s` 的 `%s` 分支（commit `%s`）：\n\n"
         "- `csm_massdata.c` / `csm_massdata.h`：`core/src/csm_massdata.c`、`core/include/csm_massdata.h`\n"
         "- `LICENSE`：上游 MIT 许可\n\n"
-        "CSM-C-Arguments 的 MassData 接口直接链接这份核心，与 LabVIEW / C# / Python 共享同一份环形缓冲区与区域规则。\n"
+        "CSM-C-Arguments 的 MassData 接口直接链接这份核心，与 LabVIEW 及各语言封装共享同一份环形缓冲区与区域规则。\n"
         "更新时运行 `python tools/update_massdata_core.py` 重新拉取并同步本目录。\n"
     ) % (args.repo, args.ref, commit)
     with open(readme, "w", encoding="utf-8", newline="\n") as handle:
