@@ -36,20 +36,34 @@ jobs:
             os: ubuntu-24.04
             arch: x64
             platform: linux
+            artifacts: |
+              lib/libcsm_arguments.x64.so
+              lib/libcsm_massdata.x64.so.1
           - name: linux-arm64
             os: ubuntu-24.04-arm
             arch: arm64
             platform: linux
+            artifacts: |
+              lib/libcsm_arguments.arm64.so
+              lib/libcsm_massdata.arm64.so.1
           - name: windows-x64
             os: windows-2022
             arch: x64
             platform: windows
             compiler: gcc
+            artifacts: |
+              lib/libcsm_arguments.x64.dll
+              lib/libcsm_arguments.x64.dll.a
+              lib/csm_massdata.x64.dll
           - name: windows-x86
             os: windows-2022
             arch: x86
             platform: windows
             compiler: i686-w64-mingw32-gcc
+            artifacts: |
+              lib/libcsm_arguments.x86.dll
+              lib/libcsm_arguments.x86.dll.a
+              lib/csm_massdata.x86.dll
     steps:
       - uses: actions/checkout@v4
 
@@ -158,12 +172,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: csm-arguments-${{ matrix.name }}
-          path: |
-            lib/libcsm_arguments.${{ matrix.arch }}.so
-            lib/libcsm_arguments.${{ matrix.arch }}.dll
-            lib/libcsm_arguments.${{ matrix.arch }}.dll.a
-            lib/libcsm_massdata.${{ matrix.arch }}.so.1
-            lib/csm_massdata.${{ matrix.arch }}.dll
+          path: ${{ matrix.artifacts }}
           if-no-files-found: error
 
   commit-lib:
@@ -189,6 +198,11 @@ jobs:
       - name: 复制动态库到 lib
         run: |
           set -euo pipefail
+          duplicates="$(find artifacts -type f -printf '%f\n' | sort | uniq -d)"
+          if [ -n "$duplicates" ]; then
+            echo "ERROR: 多个 artifact 含同名文件: $duplicates" >&2
+            exit 1
+          fi
           for dir in artifacts/*; do
             cp -v "$dir"/* lib/
           done
