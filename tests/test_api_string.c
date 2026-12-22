@@ -1665,6 +1665,26 @@ static void test_timestamp(void)
     expect_decode_timestamp("1900-06-01T12:00:00.250Z", type, NULL,
                             TS_SEC_1900_0601_120000, TS_FRAC_250MS);
 
+    /* 1904 前后的时刻：秒向下取整、小数部分非负，文本往返不变 */
+    expect_decode_timestamp("1903-12-31T23:59:59.500Z", type, NULL, -1,
+                            (uint64_t)1 << 63);
+    {
+        static const char *const moments[] = {
+            "1900-06-01T12:00:00.250Z",
+            "1903-12-31T23:59:59.500Z",
+            "1904-01-01T00:00:00.000Z",
+            "2024-02-29T01:02:03.400Z",
+        };
+        for (i = 0; i < sizeof(moments) / sizeof(moments[0]); ++i) {
+            csm_arg_value_t *decoded = NULL;
+            TEST_OK(do_decode(moments[i], type, NULL, &decoded));
+            if (decoded != NULL) {
+                expect_encode_str(decoded, type, moments[i]);
+                csm_arg_value_release(decoded);
+            }
+        }
+    }
+
     /* 空串取当前时间，忽略原型 */
     expect_decode_timestamp_now("", type, NULL);
     expect_decode_timestamp_now("", type, proto);
@@ -1955,6 +1975,20 @@ static void test_array_validation(void)
     csm_arg_value_release(value);
 
     {
+        static const int64_t cube_values[] = {1, 2, 3, 4};
+        size_t plane;
+        value = csm_arg_value_array();
+        for (plane = 0; plane < 2; ++plane) {
+            csm_arg_value_t *rows = csm_arg_value_array();
+            array_add_owned(rows, make_int_array(&cube_values[plane * 2], 1));
+            array_add_owned(rows, make_int_array(&cube_values[plane * 2 + 1], 1));
+            array_add_owned(value, rows);
+        }
+        expect_encode_format_error(value, arr3);
+        csm_arg_value_release(value);
+    }
+
+    {
         csm_arg_value_t *matrix = make_int_array_2d(single_row, 1, 2);
         expect_encode_str(matrix, arr2, "[1,2]");
         csm_arg_value_release(matrix);
@@ -1964,6 +1998,7 @@ static void test_array_validation(void)
     expect_decode_format_error("[1,2;3]", arr2, NULL);
     expect_decode_format_error("[1,2;3,4]", arr1, NULL);
     expect_decode_format_error("[1,2;3,4]", arr3, NULL);
+    expect_decode_format_error("[[1,2];[3,4]]", arr3, NULL);
 
     csm_arg_type_release(arr1);
     csm_arg_type_release(arr2);

@@ -134,7 +134,7 @@ static void test_decode_matches_labview_for_every_type(void)
         if (type != NULL && value != NULL) {
             if (key_is_labview_unsupported(key)) {
                 /* LabVIEW rejects these types; the empirical sample records that
-                 * error and carries a placeholder Null blob. Python still
+                 * error and carries a placeholder Null blob. This library still
                  * round-trips locally, so verify our encoder/decoder do too. */
                 csm_arg_str_t encoded = {NULL, 0};
                 csm_arg_hexstr_result_t decoded;
@@ -451,7 +451,7 @@ static void test_unsupported_types_still_round_trip_locally(void)
         TEST_OK(csm_arg_convert_data_to_hexstr(value, type, NULL, 0, &encoded));
         TEST_CHECK_MSG(lv_view_eq(csm_arg_str_view_of(encoded.data, encoded.len),
                                   cases[index].expected),
-                       "local encoding differs from Python for %s", cases[index].key);
+                       "local encoding mismatch for %s", cases[index].key);
         memset(&decoded, 0, sizeof(decoded));
         TEST_OK(csm_arg_convert_hexstr_to_data(csm_arg_str_view_of(encoded.data, encoded.len),
                                                1, &decoded));

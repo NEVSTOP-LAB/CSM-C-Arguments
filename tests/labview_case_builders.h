@@ -366,6 +366,10 @@ static inline csm_arg_type_t *lv_type(const char *key)
         return lv_waveform_type(csm_arg_type_numeric(CSM_ARG_TYPE_DBL), NULL);
     }
     /* API String cluster shapes. */
+    if (strcmp(key, "api:cluster_ab") == 0) {
+        return lv_cluster_type2("a", csm_arg_type_numeric(CSM_ARG_TYPE_U8),
+                                "b", csm_arg_type_numeric(CSM_ARG_TYPE_I32));
+    }
     if (strcmp(key, "api:cluster_fields") == 0) {
         csm_arg_type_t *sub = lv_cluster_type2(
             "b2", csm_arg_type_boolean(),
@@ -623,6 +627,26 @@ static inline csm_arg_value_t *lv_value(const char *key)
                                 empty_blob.data, empty_blob.len);
     }
 
+    /* API String encode case values. */
+    if (strcmp(key, "api:i32_42") == 0) return csm_arg_value_int(42);
+    if (strcmp(key, "api:u8_200") == 0) return csm_arg_value_int(200);
+    if (strcmp(key, "api:dbl_1p5") == 0) return csm_arg_value_float(1.5);
+    if (strcmp(key, "api:array_i32_2d_1234") == 0) {
+        static const int64_t row0[] = {1, 2};
+        static const int64_t row1[] = {3, 4};
+        csm_arg_value_t *outer = csm_arg_value_array();
+        if (outer == NULL) return NULL;
+        if (!lv_array_push(outer, lv_array_i64(row0, 2)) ||
+            !lv_array_push(outer, lv_array_i64(row1, 2))) {
+            csm_arg_value_release(outer);
+            return NULL;
+        }
+        return outer;
+    }
+    if (strcmp(key, "api:cluster_ab_12") == 0) {
+        return lv_cluster2("a", csm_arg_value_int(1), "b", csm_arg_value_int(2));
+    }
+
     /* API String prototypes. */
     if (strcmp(key, "proto:int_0") == 0) return csm_arg_value_int(0);
     if (strcmp(key, "proto:int_7") == 0) return csm_arg_value_int(7);
@@ -804,9 +828,8 @@ static inline int lv_view_bytes_eq(csm_arg_str_view_t view, csm_arg_bytes_view_t
 }
 
 /* Compares the type code and the root type name. Parsed cluster field types
- * carry the field name on the child type in the reference Python model, so a
- * full descriptor comparison is intentionally avoided where Python only
- * checks the type code. */
+ * carry the field name on the child type, so a full descriptor comparison is
+ * intentionally avoided where only the type code is checked. */
 static inline int lv_type_matches_code_and_name(const csm_arg_type_t *left,
                                                 const csm_arg_type_t *right)
 {

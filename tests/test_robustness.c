@@ -428,6 +428,10 @@ static void test_bad_timestamp_value_is_reported_as_argument_error(void)
     csm_arg_type_t *timestamp = lv_type("timestamp");
     expect_encode_format(timestamp, csm_arg_value_float(NAN), "timestamp<-NaN");
     expect_encode_format(timestamp, csm_arg_value_float(1e300), "timestamp<-1e300");
+    /* Outside the int64 seconds range. */
+    expect_encode_format(timestamp, csm_arg_value_float(-1e300), "timestamp<--1e300");
+    expect_encode_format(timestamp, csm_arg_value_float(INFINITY), "timestamp<-inf");
+    expect_encode_format(timestamp, csm_arg_value_float(-INFINITY), "timestamp<--inf");
     csm_arg_type_release(timestamp);
 }
 
@@ -539,22 +543,28 @@ static void test_malformed_variant_bytes_are_rejected(void)
         csm_arg_value_release(value);
     }
 
-    /* Empty bytes and the 20-byte empty variant blob are equivalent values. */
+    /* Empty bytes, null and the 20-byte empty variant blob are equivalent values. */
     {
         csm_arg_value_t *empty_bytes = csm_arg_value_bytes(zero_byte, 0);
+        csm_arg_value_t *null_value = csm_arg_value_null();
         csm_arg_bytes_view_t empty_blob = csm_arg_empty_variant_blob();
         csm_arg_value_t *blob_value = csm_arg_value_bytes(empty_blob.data, empty_blob.len);
         csm_arg_bytes_t data_empty = {NULL, 0};
+        csm_arg_bytes_t data_null = {NULL, 0};
         csm_arg_bytes_t data_blob = {NULL, 0};
         TEST_OK(csm_arg_encode_data(variant, empty_bytes, &data_empty));
+        TEST_OK(csm_arg_encode_data(variant, null_value, &data_null));
         TEST_OK(csm_arg_encode_data(variant, blob_value, &data_blob));
         TEST_BYTES_HEX_EQ(data_empty.data, data_empty.len, "2600800000000001000400000001000000000000");
+        TEST_BYTES_HEX_EQ(data_null.data, data_null.len, "2600800000000001000400000001000000000000");
         TEST_CHECK(data_empty.len == data_blob.len &&
                    (data_empty.len == 0 ||
                     memcmp(data_empty.data, data_blob.data, data_empty.len) == 0));
         csm_arg_bytes_free(&data_empty);
+        csm_arg_bytes_free(&data_null);
         csm_arg_bytes_free(&data_blob);
         csm_arg_value_release(blob_value);
+        csm_arg_value_release(null_value);
         csm_arg_value_release(empty_bytes);
     }
     csm_arg_type_release(variant);

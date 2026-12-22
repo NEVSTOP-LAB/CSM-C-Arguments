@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define LV_BLOB_BUFFER 2048
 #define LV_HEX_BUFFER 4096
@@ -868,6 +869,8 @@ static void test_malformed_blobs_are_rejected(void)
 {
     uint8_t raw[512];
     size_t index;
+    clock_t started = clock();
+    double elapsed;
     for (index = 0; index < sizeof(MALFORMED) / sizeof(MALFORMED[0]); ++index) {
         size_t raw_len = decode_sample_hex(MALFORMED[index].hex, raw, sizeof(raw));
         csm_arg_parsed_variant_t parsed;
@@ -886,6 +889,9 @@ static void test_malformed_blobs_are_rejected(void)
         free_decoded(value, type, attributes, attribute_count);
         TEST_FORMAT_ERROR(csm_arg_blob_size(raw, raw_len, 0, &blob_size));
     }
+    /* Huge declared counts must not turn into long loops. */
+    elapsed = (double)(clock() - started) / CLOCKS_PER_SEC;
+    TEST_CHECK_MSG(elapsed < 5.0, "malformed inputs took %.2f s", elapsed);
 }
 
 static void test_every_truncation_is_rejected(void)
@@ -942,6 +948,16 @@ static void test_empty_and_wrong_cookie_are_rejected(void)
     TEST_FORMAT_ERROR(csm_arg_parse_blob(wrong_cookie, sizeof(wrong_cookie), 0, &parsed));
     csm_arg_parsed_variant_free(&parsed);
     TEST_FORMAT_ERROR(csm_arg_blob_size(wrong_cookie, sizeof(wrong_cookie), 0, &blob_size));
+
+    /* Unknown type code 0x99. */
+    {
+        static const uint8_t unknown_td[] = {0x00, 0x04, 0x00, 0x99};
+        csm_arg_type_t *parsed_type = NULL;
+        size_t next_offset = 0;
+        TEST_FORMAT_ERROR(csm_arg_parse_td(unknown_td, sizeof(unknown_td), 0,
+                                           &parsed_type, &next_offset));
+        TEST_CHECK(parsed_type == NULL);
+    }
 }
 
 /* ---- Depth limits and record-table chains ---- */
