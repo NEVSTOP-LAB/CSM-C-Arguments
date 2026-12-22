@@ -245,7 +245,7 @@ jobs:
               --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id')" || runs=''
             if [ -n "$runs" ]; then
               for id in $runs; do
-                if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve"; then
+                if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve" > /dev/null; then
                   echo "已批准运行 $id"
                 else
                   echo "::warning::无法批准运行 $id，需在 PR 页面选择 Approve workflows to run"
