@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # ld-linux-x86-64.so.2 is the glibc dynamic loader and also provides
-# __tls_get_addr. The MassData library is distributed with csm_arguments.
-allowed="libc.so.6 libm.so.6 libpthread.so.0 ld-linux-x86-64.so.2 libcsm_massdata.x64.so.1"
+# __tls_get_addr.
+allowed="libc.so.6 libm.so.6 libpthread.so.0 ld-linux-x86-64.so.2"
 status=0
 
 if [ "$#" -lt 1 ]; then

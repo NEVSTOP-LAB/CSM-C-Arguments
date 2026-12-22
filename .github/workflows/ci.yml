@@ -1,4 +1,4 @@
-# 在 GitHub-hosted runner 上按 MassData 发布矩阵构建 Linux x64/arm64、Windows x64/x86。
+# 在 GitHub-hosted runner 上构建 Linux x64/arm64、Windows x64/x86。
 # Linux x64 额外使用 Zig 生成 glibc 2.17 兼容产物；GCC 与 ASan/UBSan 另设验证任务。
 
 name: CI
@@ -38,14 +38,12 @@ jobs:
             platform: linux
             artifacts: |
               lib/libcsm_arguments.x64.so
-              lib/libcsm_massdata.x64.so.1
           - name: linux-arm64
             os: ubuntu-24.04-arm
             arch: arm64
             platform: linux
             artifacts: |
               lib/libcsm_arguments.arm64.so
-              lib/libcsm_massdata.arm64.so.1
           - name: windows-x64
             os: windows-2022
             arch: x64
@@ -54,7 +52,6 @@ jobs:
             artifacts: |
               lib/libcsm_arguments.x64.dll
               lib/libcsm_arguments.x64.dll.a
-              lib/csm_massdata.x64.dll
           - name: windows-x86
             os: windows-2022
             arch: x86
@@ -63,7 +60,6 @@ jobs:
             artifacts: |
               lib/libcsm_arguments.x86.dll
               lib/libcsm_arguments.x86.dll.a
-              lib/csm_massdata.x86.dll
     steps:
       - uses: actions/checkout@v4
 
@@ -114,10 +110,8 @@ jobs:
         if: matrix.name == 'linux-x64'
         shell: bash
         run: |
-          bash scripts/check_linux_glibc.sh 2.17 \
-            lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
-          bash scripts/check_linux_runtime_deps.sh \
-            lib/libcsm_arguments.x64.so* lib/libcsm_massdata.x64.so.1
+          bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.x64.so*
+          bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.x64.so*
 
       - name: Build, test and check Linux ARM64 (manylinux2014)
         if: matrix.name == 'linux-arm64'
@@ -132,11 +126,10 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build/linux-arm64 --parallel
           ctest --test-dir build/linux-arm64 --output-on-failure
-          bash scripts/check_linux_glibc.sh 2.17 \
-            lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1
+          bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.arm64.so*
 
-          allowed='libc.so.6 libm.so.6 libpthread.so.0 ld-linux-aarch64.so.1 libcsm_massdata.arm64.so.1'
-          for library in lib/libcsm_arguments.arm64.so* lib/libcsm_massdata.arm64.so.1; do
+          allowed='libc.so.6 libm.so.6 libpthread.so.0 ld-linux-aarch64.so.1'
+          for library in lib/libcsm_arguments.arm64.so*; do
             needed="$(readelf -d "$library" | sed -n 's/.*(NEEDED).*\[\(.*\)\].*/\1/p' | sort -u)"
             printf '%s: NEEDED %s\n' "$library" "$(printf '%s' "$needed" | tr '\n' ' ')"
             for item in $needed; do
