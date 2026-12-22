@@ -15,7 +15,7 @@
 | `src/variant_td.c`、`src/variant_data.c`、`src/variant_blob.c` | variant 的 TD、数据区、完整 blob 编解码与路径转换 |
 | `src/api_string.c`、`src/api_string_compound.c`、`src/api_string_internal.h` | CSM API String 分派与各类型文本编解码 |
 | `src/third_party/csm_massdata/` | MassData 头文件、Windows x86/x64 与 Linux x64/arm64 预编译库及许可 |
-| `lib/` | 四平台可分发动态库，由 main 分支 CI 提交 |
+| `lib/` | 四平台可分发动态库，由各分支 push 的 CI 提交 |
 | `tests/CMakeLists.txt` | 测试目标定义与 CTest 注册 |
 | `tests/test_*.c` | 9 个 C 测试可执行程序 |
 | `tests/test_util.h` | 测试断言宏与十六进制/字符串比较辅助 |
@@ -52,7 +52,7 @@
   生成器（Unix Makefiles、Ninja）直接写入 `build/bin` 与 `build/lib`；多配置生成器（MSVC
   Visual Studio）写入 `build/bin/<Config>` 与 `build/lib/<Config>`。
 - 每次构建 `csm_arguments` 时，将共享库、平台链接库文件和匹配的 MassData 运行库复制到
-  仓库根目录 `lib/`，作为可分发产物；`lib/` 中跟踪 main 分支 CI 提交的四平台产物，
+  仓库根目录 `lib/`，作为可分发产物；`lib/` 中跟踪 CI 提交到各分支的四平台产物，
   本地构建会覆盖同名文件。
 - 按目标系统和架构动态链接 `src/third_party/csm_massdata/` 的预编译库，复制运行时库到
   `bin/`。可通过 `CSM_ARGUMENTS_MASSDATA_DIR` 指定相同目录结构的其他库文件。
@@ -127,7 +127,7 @@ ctest --test-dir build -C Release -R test_variant --output-on-failure
 ## 测试矩阵与 CI
 
 CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设置
-`CTEST_OUTPUT_ON_FAILURE=1`、按分支并发取消；任意分支 push、PR 与手动 `workflow_dispatch`
+`CTEST_OUTPUT_ON_FAILURE=1`、按事件与分支并发取消；任意分支 push、PR 与手动 `workflow_dispatch`
 都会触发，仅改动 `lib/` 的 push 除外。job：
 
 | Job | runner | 构建配置 | 测试、检查与产物 |
@@ -136,9 +136,13 @@ CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设�
 | `build-test` / `linux-arm64` | `ubuntu-24.04-arm` | `quay.io/pypa/manylinux2014_aarch64` 容器内 Unix Makefiles，`Release`，构建目录 `build/linux-arm64` | 全部 CTest；检查两个共享库的 glibc 符号上限与 `NEEDED` 白名单；上传 `lib/*` 为 `csm-arguments-linux-arm64` |
 | `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/*` 为 `csm-arguments-windows-x64` |
 | `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/*` 为 `csm-arguments-windows-x86` |
-| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 上 push 或手动触发且 `build-test` 通过后运行 | 下载四个 `csm-arguments-*` artifact，把 `.so`、`.so.1`、`.dll`、`.dll.a` 提交到 `main` 的 `lib/` |
+| `commit-lib` | `ubuntu-24.04` | 无构建；任意分支 push 或手动触发且 `build-test` 通过后运行，PR 运行跳过 | 下载四个 `csm-arguments-*` artifact，把 `.so`、`.so.1`、`.dll`、`.dll.a` 以 `chore: 更新 lib 动态库` 提交到触发分支的 `lib/` |
 | `linux-x64-gcc` | `ubuntu-24.04` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
 | `linux-x64-asan-ubsan` | `ubuntu-24.04` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
+
+> [!NOTE]
+> `commit-lib` 以 `github-actions[bot]` 推送，该提交不再触发 CI。`lib/` 有变化时远端分支多出
+> 一个 `chore: 更新 lib 动态库` 提交，本地继续推送前先 `git pull --rebase`。
 
 Windows 工具链由 `.github/actions/setup-windows-w64devkit` 准备：把 w64devkit 自解压包
 缓存到 `$env:RUNNER_TOOL_CACHE\w64devkit-csm-arguments`，缺失时依次尝试 GitHub 直连与

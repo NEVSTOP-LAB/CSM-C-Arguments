@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -169,14 +169,16 @@ jobs:
   commit-lib:
     name: 提交 lib 动态库
     needs: build-test
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      BRANCH: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - uses: actions/download-artifact@v4
@@ -202,8 +204,8 @@ jobs:
             exit 0
           fi
           git commit -m 'chore: 更新 lib 动态库'
-          git pull --rebase origin main
-          git push origin HEAD:main
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:refs/heads/$BRANCH"
 
   linux-x64-gcc:
     name: Linux x64 (GCC)
