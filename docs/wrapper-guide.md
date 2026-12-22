@@ -38,6 +38,7 @@
 - 公共符号通过 `CSM_ARGUMENTS_API` 导出；非 Windows 构建使用隐藏可见性，只导出这些符号。
 - 返回状态的函数返回 `csm_arg_status_t`，结果通过输出参数返回。
 - 对象构造函数（`csm_arg_type_*`、`csm_arg_value_*`）返回对象指针，失败返回 `NULL`。
+- `csm_arg_strlen()` 与 `csm_arg_strcpy()` 遵循同一导出约定，供 LabVIEW 经 CLN 直接调用。
 
 ## 数据传递
 

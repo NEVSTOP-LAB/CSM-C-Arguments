@@ -103,7 +103,7 @@ csm_arg_status_t csm_arg__build_record_table(const csm_arg_type_t *type, csm_arg
 csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t offset, int record,
                                       unsigned depth, csm_arg_type_t **type,
                                       size_t *next_offset, uint16_t **children,
-                                      size_t *child_count);
+                                      size_t *child_count, size_t forced_end);
 csm_arg_status_t csm_arg__parse_record_table(const uint8_t *data, size_t size, size_t offset,
                                              uint32_t count, csm_arg_type_t **root,
                                              size_t *next_offset);

@@ -183,6 +183,191 @@ static void test_protocol_split_aliases_input(void)
 }
 
 /* ------------------------------------------------------------------------- */
+/* C 字符串辅助函数                                                          */
+/* ------------------------------------------------------------------------- */
+
+static void test_c_strlen(void)
+{
+    static const char embedded[] = {'a', 'b', '\0', 'c', 'd', '\0'};
+    char buffer[2] = {0, 0};
+    char saved_error[128];
+
+    TEST_U64_EQ(csm_arg_strlen(NULL), 0);
+    TEST_U64_EQ(csm_arg_strlen(""), 0);
+    TEST_U64_EQ(csm_arg_strlen("abc"), 3);
+    TEST_U64_EQ(csm_arg_strlen("中文"), 6);
+    TEST_U64_EQ(csm_arg_strlen(embedded), 2);
+
+    /* strlen 不写 csm_arg_last_error() */
+    TEST_INT_EQ(csm_arg_strcpy(buffer, 1, "abc"), CSM_ARG_ERROR_FORMAT);
+    TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    snprintf(saved_error, sizeof(saved_error), "%s", csm_arg_last_error());
+    TEST_U64_EQ(csm_arg_strlen(NULL), 0);
+    TEST_U64_EQ(csm_arg_strlen("abc"), 3);
+    TEST_STR_EQ(csm_arg_str_view_cstr(csm_arg_last_error()), saved_error);
+}
+
+static void test_c_strcpy_basic(void)
+{
+    {
+        char buffer[16];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 2, 4, "abc"));
+        TEST_CHECK(memcmp(buffer + 2, "abc", 4) == 0);
+        TEST_CHECK((unsigned char)buffer[1] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[6] == 0x5A);
+    }
+
+    {
+        char buffer[16];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 1, 10, "abc"));
+        TEST_CHECK(memcmp(buffer + 1, "abc", 4) == 0);
+        TEST_CHECK((unsigned char)buffer[0] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[5] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[11] == 0x5A);
+    }
+
+    {
+        char buffer[16];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 1, 1, ""));
+        TEST_CHECK(buffer[1] == '\0');
+        TEST_CHECK((unsigned char)buffer[0] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+    }
+
+    /* src == NULL 按空串处理，只写单个 NUL */
+    {
+        char buffer[16];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 1, 8, NULL));
+        TEST_CHECK(buffer[1] == '\0');
+        TEST_CHECK((unsigned char)buffer[0] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[9] == 0x5A);
+    }
+
+    {
+        char buffer[16];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 1, 1, NULL));
+        TEST_CHECK(buffer[1] == '\0');
+        TEST_CHECK((unsigned char)buffer[0] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+    }
+
+    /* UTF-8 多字节按字节复制 */
+    {
+        char buffer[16];
+        static const char chinese[] = "中文";
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_OK(csm_arg_strcpy(buffer + 1, sizeof(chinese), chinese));
+        TEST_CHECK(memcmp(buffer + 1, "\xE4\xB8\xAD\xE6\x96\x87\x00", 7) == 0);
+        TEST_CHECK((unsigned char)buffer[0] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[8] == 0x5A);
+    }
+
+    /* 目标无效时不写任何字节 */
+    TEST_INT_EQ(csm_arg_strcpy(NULL, 8, "abc"), CSM_ARG_ERROR_INVALID_ARGUMENT);
+    TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    TEST_INT_EQ(csm_arg_strcpy(NULL, 8, NULL), CSM_ARG_ERROR_INVALID_ARGUMENT);
+    TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    TEST_INT_EQ(csm_arg_strcpy(NULL, 0, "abc"), CSM_ARG_ERROR_INVALID_ARGUMENT);
+    TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    {
+        char buffer[4] = {'x', 'y', 'z', 'w'};
+        TEST_INT_EQ(csm_arg_strcpy(buffer, 0, "abc"),
+                    CSM_ARG_ERROR_INVALID_ARGUMENT);
+        TEST_CHECK(memcmp(buffer, "xyzw", 4) == 0);
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+        TEST_INT_EQ(csm_arg_strcpy(buffer, 0, NULL),
+                    CSM_ARG_ERROR_INVALID_ARGUMENT);
+        TEST_CHECK(memcmp(buffer, "xyzw", 4) == 0);
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    }
+
+    /* 截断：dst_size == 1、dst_size == L 与一般截断 */
+    {
+        char buffer[12];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_INT_EQ(csm_arg_strcpy(buffer + 3, 1, "abc"), CSM_ARG_ERROR_FORMAT);
+        TEST_CHECK(buffer[3] == '\0');
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[4] == 0x5A);
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    }
+    {
+        char buffer[12];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_INT_EQ(csm_arg_strcpy(buffer + 3, 3, "abc"), CSM_ARG_ERROR_FORMAT);
+        TEST_CHECK(memcmp(buffer + 3, "ab\0", 3) == 0);
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[6] == 0x5A);
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    }
+    {
+        char buffer[12];
+        memset(buffer, 0x5A, sizeof(buffer));
+        TEST_INT_EQ(csm_arg_strcpy(buffer + 3, 4, "abcdef"),
+                    CSM_ARG_ERROR_FORMAT);
+        TEST_CHECK(memcmp(buffer + 3, "abc\0", 4) == 0);
+        TEST_CHECK((unsigned char)buffer[2] == 0x5A);
+        TEST_CHECK((unsigned char)buffer[7] == 0x5A);
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    }
+
+    /* dst == src：完整长度保持不变，截断时仍写入 NUL */
+    {
+        char buffer[10] = "hello";
+        TEST_OK(csm_arg_strcpy(buffer, sizeof(buffer), buffer));
+        TEST_STR_EQ(csm_arg_str_view_cstr(buffer), "hello");
+        TEST_INT_EQ(csm_arg_strcpy(buffer, 4, buffer), CSM_ARG_ERROR_FORMAT);
+        TEST_STR_EQ(csm_arg_str_view_cstr(buffer), "hel");
+        TEST_CHECK(csm_arg_last_error()[0] != '\0');
+    }
+}
+
+static void test_c_strcpy_large(void)
+{
+    const size_t length = 1024u * 1024u;
+    const size_t half = 512u * 1024u;
+    char *src = (char *)malloc(length + 1u);
+    char *dst = (char *)malloc(length + 1u + 16u);
+    size_t i;
+
+    TEST_CHECK(src != NULL);
+    TEST_CHECK(dst != NULL);
+    if (src == NULL || dst == NULL) {
+        free(src);
+        free(dst);
+        return;
+    }
+    for (i = 0; i < length; ++i) {
+        src[i] = (char)(0x20 + (i % 95u));
+    }
+    src[length] = '\0';
+
+    memset(dst, 0x5A, length + 1u + 16u);
+    TEST_OK(csm_arg_strcpy(dst + 8, length + 1u, src));
+    TEST_CHECK(memcmp(dst + 8, src, length + 1u) == 0);
+    TEST_CHECK((unsigned char)dst[7] == 0x5A);
+    TEST_CHECK((unsigned char)dst[8 + length + 1u] == 0x5A);
+
+    memset(dst, 0x5A, length + 1u + 16u);
+    TEST_INT_EQ(csm_arg_strcpy(dst + 8, half, src), CSM_ARG_ERROR_FORMAT);
+    TEST_CHECK(memcmp(dst + 8, src, half - 1u) == 0);
+    TEST_CHECK(dst[8 + half - 1u] == '\0');
+    TEST_CHECK((unsigned char)dst[7] == 0x5A);
+    TEST_CHECK((unsigned char)dst[8 + half] == 0x5A);
+    TEST_CHECK((unsigned char)dst[8 + half + 1u] == 0x5A);
+    TEST_CHECK(csm_arg_last_error()[0] != '\0');
+
+    free(dst);
+    free(src);
+}
+
+/* ------------------------------------------------------------------------- */
 /* SAFESTR                                                                   */
 /* ------------------------------------------------------------------------- */
 
@@ -878,6 +1063,10 @@ int main(void)
     test_protocol_argument_type();
     test_protocol_split();
     test_protocol_split_aliases_input();
+
+    test_c_strlen();
+    test_c_strcpy_basic();
+    test_c_strcpy_large();
 
     test_safestr_keyword_table();
     test_safestr_make_samples();
