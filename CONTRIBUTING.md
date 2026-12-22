@@ -5,8 +5,8 @@
 - CMake 3.16 及以上。
 - 支持 C11 的编译器：Windows 上使用 MSVC 或 MinGW-w64（MSYS2），Linux 上使用 GCC
   或 Clang。
-- 构建测试不需要第三方 C 库；线程库与数学库由系统提供。
-- 仅当需要更新 MassData 二进制（`tools/update_massdata_binaries.py`）时，需要 Python 3
+- 构建测试不需要第三方 C 库；MassData 共享核心源码随仓库提供，线程库与数学库由系统提供。
+- 仅当需要同步 MassData 源码（`tools/update_massdata_source.py`）时，需要 Python 3
   （仅使用标准库）。
 
 ## 构建与测试
@@ -54,11 +54,11 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 各语言封装模块（LabVIEW、Python、C# 等）会直接加载共享库，交付前按目标基线构建并检查：
 
 ```bash
-# Linux x64：检查两个共享库的 glibc 和运行时依赖
-bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
-bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
+# Linux x64：检查共享库的 glibc 和运行时依赖
+bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so*
+bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so*
 
-# Windows：检查两个 DLL 的导入表和 PE 子系统/OS 6.00
+# Windows：检查 DLL 的导入表和 PE 子系统/OS 6.00
 ./scripts/check_windows_runtime_deps.ps1 -Path lib/*.dll
 ```
 
@@ -68,7 +68,8 @@ bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_m
   复刻编解码。文档与注释不得把其他语言的实现描述为“参考实现”；行为基线是 `tests/samples/`
   中的 LabVIEW 实测样本。
 - 使用 C11，不开编译器扩展；保持 MSVC `/W4` 与 GCC/Clang `-Wall -Wextra -Wpedantic`
-  下无警告。
+  下无警告（`src/third_party/` 的 MassData 源码按上游原样编译，GCC/Clang 下加
+  `-Wno-pedantic`）。
 - 公共接口、错误码、所有权与格式规则以 `include/csm_arguments/*.h` 为准；改动公共头时
   同步更新 `docs/c-api.md`、[`docs/wrapper-guide.md`](docs/wrapper-guide.md)、相关格式
   文档与测试。
@@ -137,16 +138,18 @@ bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_m
 
 详细说明见 [`docs/development.md`](docs/development.md) 的“LabVIEW 实测样本”。
 
-## 更新 MassData 二进制
+## 同步 MassData 源码
 
-共享核心来自 `NEVSTOP-LAB/CSM-MassData-Parameter-Support`，使用脚本更新，不手工粘贴：
+共享核心来自 `NEVSTOP-LAB/CSM-MassData-Parameter-Support` 的 `core/`，使用脚本同步，不手工修改
+`src/third_party/csm_massdata/`：
 
 ```bash
-python tools/update_massdata_binaries.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
+python tools/update_massdata_source.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
 ```
 
-脚本从 `codeload.github.com` 下载 `<ref>` 对应提交的归档，校验并导入头文件、各平台库和
-许可。定时工作流会检查上游、运行测试并创建或更新 PR。更新后：
+脚本从 `codeload.github.com` 下载 `<ref>` 对应提交的归档，校验 ABI 版本后镜像同步
+`core/include/`、`core/src/` 与许可，并在 `README.md` 记录上游提交。定时工作流
+`update-massdata-source.yml` 发现源码变化时递增补丁版本、构建测试并提交到 `main`。同步后：
 
 1. 核对 `csm_massdata.h` 的 `CSM_MASSDATA_ABI_VERSION` 仍为 2，并检查核心状态码/参数上限
    是否有变化。
