@@ -201,6 +201,8 @@ typedef struct csm_arg_bytes { uint8_t *data; size_t len; } csm_arg_bytes_t;
 | --- | --- | --- |
 | `const char *csm_arg_status_name(csm_arg_status_t status)` | 返回状态码的静态名称；未知值返回 `"UNKNOWN"`；不失败、不需释放 | C 侧约定 |
 | `const char *csm_arg_last_error(void)` | 返回本线程最近一次失败消息的借用指针；内容为空串或 UTF-8 错误描述；不失败、不需释放 | C 侧约定 |
+| `size_t csm_arg_strlen(const char *text)` | 返回 NUL 结尾字符串的字节长度（不含 NUL），不做编码转换；`text == NULL` 返回 0；不分配内存、不写 `csm_arg_last_error()`、线程安全 | CLN 直接调用，无对应 VI |
+| `csm_arg_status_t csm_arg_strcpy(char *dst, size_t dst_size, const char *src)` | 按字节把 NUL 结尾的 `src` 复制到 `dst`，不分配内存。`dst == NULL` 或 `dst_size == 0` 不写任何字节并返回 `INVALID_ARGUMENT`；`src == NULL` 按空串写入单个 NUL 并返回 `OK`；`src` 长度 L 且 `dst_size >= L + 1` 时写入 L + 1 字节（含 NUL）并返回 `OK`，不清零多余缓冲区；`0 < dst_size <= L` 时截断，写入 `dst_size - 1` 个字节并保证 `dst[dst_size - 1] == '\0'`，返回 `FORMAT` 且 `csm_arg_last_error()` 非空；`dst == src` 时跳过自复制 | CLN 直接调用，无对应 VI |
 | `void csm_arg_str_free(csm_arg_str_t *str)` | 释放 `str->data` 并将字段清空；`str == NULL` 安全 | C 侧约定 |
 | `void csm_arg_bytes_free(csm_arg_bytes_t *bytes)` | 释放 `bytes->data` 并将字段清空；`bytes == NULL` 安全 | C 侧约定 |
 | `static inline csm_arg_str_view_t csm_arg_str_view_cstr(const char *text)` | 由 NUL 结尾字符串构造视图；`text == NULL` 时得到 `{NULL, 0}` | C 侧约定 |
@@ -574,4 +576,6 @@ typedef struct csm_arg_str_list {
 | `csm_arg_type_*` 构造与查询 | variant 类型信息 |
 | `csm_arg_value_*` 构造、追加、访问 | 各类型 LabVIEW 值 |
 | `csm_arg_empty_variant_blob` | 空 variant（20 字节） |
+| `csm_arg_strlen` | CLN 直接调用，无对应 VI |
+| `csm_arg_strcpy` | CLN 直接调用，无对应 VI |
 | 状态码、`csm_arg_last_error`、`*_free` / `*_release` | `error in` / `error out` 端子 |

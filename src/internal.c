@@ -53,6 +53,46 @@ const char *csm_arg_last_error(void)
     return g_last_error;
 }
 
+size_t csm_arg_strlen(const char *text)
+{
+    size_t len = 0;
+    if (text == NULL) {
+        return 0;
+    }
+    while (text[len] != '\0') {
+        ++len;
+    }
+    return len;
+}
+
+csm_arg_status_t csm_arg_strcpy(char *dst, size_t dst_size, const char *src)
+{
+    size_t src_len;
+    size_t copy_len;
+
+    if (dst == NULL || dst_size == 0) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "字符串复制目标缓冲区无效");
+    }
+    if (src == NULL) {
+        dst[0] = '\0';
+        return CSM_ARG_OK;
+    }
+    src_len = csm_arg_strlen(src);
+    if (src_len < dst_size) {
+        if (dst != src) {
+            memcpy(dst, src, src_len + 1u);
+        }
+        return CSM_ARG_OK;
+    }
+    copy_len = dst_size - 1u;
+    if (dst != src && copy_len != 0) {
+        memcpy(dst, src, copy_len);
+    }
+    dst[copy_len] = '\0';
+    return csm_arg__fail(CSM_ARG_ERROR_FORMAT,
+                         "源字符串长度 %zu 超出目标缓冲区容量 %zu", src_len, dst_size);
+}
+
 uint32_t csm_arg__refcount_inc(uint32_t *counter)
 {
 #if defined(_MSC_VER)
