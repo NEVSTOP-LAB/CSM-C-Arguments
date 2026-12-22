@@ -40,6 +40,7 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 | `tests/test_hexstr.c` | HEXSTR 编解码、属性与错误路径 |
 | `tests/test_api_string.c` | API String 全类型文本编解码、枚举匹配、时间戳、数组/簇/波形 |
 | `tests/test_interop_samples.c` | `tests/samples/` 中 LabVIEW 实测样本回归 |
+| `tests/test_poc_samples.c` | `poc-variant-binary-inspector` 实测 blob/TD 的编码、解码双向校验 |
 | `tests/test_type_coverage.c` | 全类型覆盖与差异清单 |
 | `tests/test_robustness.c` | 畸形、截断、随机输入与类型/值不匹配的健壮性 |
 | `tests/test_thread_safety.c` | 线程局部错误消息、原子引用计数、并发编解码与本地时间转换 |
@@ -119,6 +120,7 @@ bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_m
 `tests/samples/` 下的头文件是仓库自有的 LabVIEW 实测基线，直接编辑：
 
 - `tests/samples/variant_samples.h`
+- `tests/samples/poc_variant_samples.h`
 - `tests/samples/type_cases.h`
 - `tests/samples/safestr_samples.h`
 - `tests/samples/errstr_samples.h`

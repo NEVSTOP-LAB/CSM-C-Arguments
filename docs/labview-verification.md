@@ -17,13 +17,14 @@ C 实现是核心实现，其他语言的模块通过封装其动态库复用同
 | 文件 | 内容与样本数 |
 | --- | --- |
 | `tests/samples/variant_samples.h` | 24 个 LabVIEW variant 样本：`blob_hex`、`data_hex`、`td_hex` |
+| `tests/samples/poc_variant_samples.h` | 40 个 LabVIEW variant blob，逐字取自 `NEVSTOP-LAB/poc-variant-binary-inspector` README §6（LabVIEW 2026 64-bit 实测），按该清单编号 |
 | `tests/samples/type_cases.h` | 43 个类型用例键（其中 35 个可用 AIXML 常量表达）；HEXSTR 编码样本 35 个、解码样本 43 个、`Convert Data to HexStr.vi` 样本 3 个；API String 编码样本 35 个、格式样本 140 个、往返样本 34 个、逐值编码样本 12 个；浮点编码样本 10 个；枚举匹配样本 7 个；差异清单 `LV_API_ENCODE_DIVERGENCES`（4）、`LV_API_FORMAT_DIVERGENCES`（26）、`LV_API_ROUNDTRIP_DIVERGENCES`（2） |
 | `tests/samples/safestr_samples.h` | 关键字表与 `%Hex` 表各 14 项；编码样本 29 个、还原样本 36 个、字节级还原样本 6 个、编码还原往返样本 25 个；类型标记提取样本 8 个 |
 | `tests/samples/errstr_samples.h` | 错误簇编码样本 22 个、解码样本 37 个、字节级解码样本 14 个、编码解码往返样本 21 个 |
 
 `tests/labview_case_builders.h` 按这些样本的键构造公共类型与值（`lv_type(key)` /
-`lv_value(key)`）；`tests/test_interop_samples.c` 与 `tests/test_type_coverage.c` 直接以
-基线断言。
+`lv_value(key)`）；`tests/test_interop_samples.c`、`tests/test_poc_samples.c` 与
+`tests/test_type_coverage.c` 直接以基线断言。
 
 ## 验证结果
 
@@ -46,6 +47,22 @@ C 实现是核心实现，其他语言的模块通过封装其动态库复用同
 | `csm_arg_build_td` 与 `Variant To Flattened String` 的 type string | 24/24 字节一致 |
 | `csm_arg_encode_data` / `csm_arg_parse_blob` 切分与 LabVIEW 的 data string | 24/24 字节一致 |
 | `csm_arg_decode_blob` 解析 LabVIEW 的 blob 还原出原值与类型，再编码回原 blob | 24/24 一致 |
+
+#### poc-variant-binary-inspector 实测 blob（40 个）
+
+`tests/test_poc_samples.c` 用 `poc_variant_samples.h` 做编码、解码两个方向的校验：
+
+| 比对项 | 范围 | 结果 |
+| --- | --- | --- |
+| `csm_arg_blob_size` 等于 blob 长度；`csm_arg_decode_blob` 解出值、类型与属性后经 `csm_arg_build_blob` 编码回原 blob；`csm_arg_build_td` / `csm_arg_parse_td` 往返类型不变 | 33 个受支持样本：标量 #1–#11、数组 #14 / #18、簇 #20 / #22 / #29、空 variant #23、嵌套 variant #24、带属性 #25、Pict #27 / #28 / #37–#48 | 33/33 字节一致 |
+| 解码结果等于独立构造的期望值与类型，期望值与类型经 `csm_arg_build_blob` 编码等于实测 blob，`csm_arg_build_td` 等于 §6 表的根 TD | #1–#11、#14、#18、#20、#22–#25、#27–#29 | 全部一致 |
+| §3.4 与 §6 表的独立 TD 经 `csm_arg_parse_td` 解出期望类型，期望类型经 `csm_arg_build_td` 编码回原 TD | Path `kpa`、枚举 U16 `kemu`、Array(U8/Boolean/String)、Cluster `kcl1` / `kclu8` / `kclbg` | 全部一致 |
+| 不支持的类型返回 `FORMAT` | 带物理单位的 DBL #26（`0x1A`）；Image data 簇 #30–#34、#36（typedef 记录 `0xF1`） | 全部返回 `FORMAT` |
+
+> [!NOTE]
+> - Pict（`0x33`）的数据区按 `i32` 长度 + 不透明绘图指令字节处理，值为字符串；C 侧不解释绘图指令。
+> - §6 表中 #28 的根 TD 末尾多列了一个 `00`，与其 `total_size`（`0x14`）及 blob 本体不符，测试以 blob 为准；#29 表中列出的是记录表形式，测试使用独立形式。
+> - §6.2 的小端数据不在 C 侧支持范围内。
 
 ### 2. variant 数据被 LabVIEW 接受
 
@@ -129,7 +146,7 @@ LabVIEW 互操作时需避开它们。
 | ERRSTR | `tests/samples/errstr_samples.h` |
 | HEXSTR | `tests/samples/type_cases.h` |
 | CSM API String | `tests/samples/type_cases.h` |
-| variant 二进制格式 | `tests/samples/variant_samples.h` |
+| variant 二进制格式 | `tests/samples/variant_samples.h`、`tests/samples/poc_variant_samples.h` |
 
 本仓库不在 CI 中运行 LabVIEW。LabVIEW 行为变化或新增覆盖类型时，按
 [`development.md`](development.md) 的方法重新实测并更新基线。

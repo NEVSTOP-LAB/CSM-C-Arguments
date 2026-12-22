@@ -5,6 +5,7 @@ set(CSM_ARGUMENTS_TEST_TARGETS
   test_hexstr
   test_api_string
   test_interop_samples
+  test_poc_samples
   test_type_coverage
   test_robustness
   test_thread_safety)
@@ -33,7 +34,7 @@ foreach(test_target IN LISTS CSM_ARGUMENTS_TEST_TARGETS)
   set_tests_properties(${test_target} PROPERTIES LABELS "unit" TIMEOUT 300)
 endforeach()
 
-set_tests_properties(test_interop_samples test_type_coverage PROPERTIES LABELS "interop")
+set_tests_properties(test_interop_samples test_poc_samples test_type_coverage PROPERTIES LABELS "interop")
 set_tests_properties(test_robustness PROPERTIES LABELS "robustness")
 set_tests_properties(test_mass_data PROPERTIES LABELS "massdata")
 set_tests_properties(test_thread_safety PROPERTIES LABELS "unit;thread")

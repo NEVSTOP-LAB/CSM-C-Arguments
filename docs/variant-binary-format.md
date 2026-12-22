@@ -82,6 +82,7 @@ C 侧 `csm_arg_empty_variant_blob()` 返回该字节序列的借用视图；`CSM
 | `53` | Variant（嵌套 blob） | 变长 |
 | `54` | Waveform / Timestamp（由子类型区分） | 见下 |
 | `70` | Refnum | 4 |
+| `F1` | Typedef 记录（仅出现在 blob 记录表中，如 Image data 簇 `imagedata.ctl`；未实现，解码拒绝） | — |
 
 类型码 `≤ 0x1F` 属于数值族。未列出的类型码不属于支持范围，遇到时返回
 `CSM_ARG_ERROR_FORMAT`。`EXT`（`0x0B`）、`CXT`（`0x0E`）与 `0x19..0x1E`、`0x37` 可被
@@ -236,5 +237,6 @@ Cluster{String s, I32 n} = ("AB", 1)，59 字节
 00 01 00 02 | 00 00 00 02 41 42 00 00 00 01 | 00 00 00 00
 ```
 
-仓库 `tests/samples/variant_samples.h` 中的 24 个样本（`blob_hex`、`data_hex`、`td_hex`）
-与 `tests/samples/type_cases.h` 中的 HEXSTR 样本可直接用于字节级回归。
+仓库 `tests/samples/variant_samples.h` 中的 24 个样本（`blob_hex`、`data_hex`、`td_hex`）、
+`tests/samples/poc_variant_samples.h` 中的 40 个 blob 与 `tests/samples/type_cases.h` 中的
+HEXSTR 样本可直接用于字节级回归。

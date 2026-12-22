@@ -107,6 +107,7 @@ cmake --install build --prefix build/install
 | `test_hexstr` | HEXSTR 编解码与 `with_type`、属性、错误路径 | `unit` |
 | `test_api_string` | API String 全类型行为、文本格式、原型/默认值、枚举匹配、时间戳格式与时区、数组/簇/波形、畸形文本与边界 | `unit` |
 | `test_interop_samples` | `tests/samples/` 中的 LabVIEW 实测样本（variant、SAFESTR、ERRSTR、HEXSTR、API String） | `interop` |
+| `test_poc_samples` | `poc_variant_samples.h` 中实测 blob/TD 的编码、解码双向校验，以及不支持类型的拒绝 | `interop` |
 | `test_type_coverage` | 类型用例表的全类型编解码覆盖与差异清单 | `interop` |
 | `test_robustness` | 畸形、截断、随机化输入与类型/值不匹配的健壮性 | `robustness` |
 | `test_thread_safety` | `csm_arg_last_error()` 线程局部隔离、共享类型/值原子引用计数、并发编解码与本地时间转换 | `unit`、`thread` |
@@ -195,6 +196,8 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
 `tests/samples/*.h` 是仓库自有、手工维护的 LabVIEW 实测基线：
 
 - `variant_samples.h` 含 24 个 LabVIEW variant 样本的 `blob_hex`、`data_hex`、`td_hex`。
+- `poc_variant_samples.h` 逐字收录 `NEVSTOP-LAB/poc-variant-binary-inspector` README §6
+  的 40 个实测 blob（按该清单编号）。
 - `type_cases.h` 含 43 个类型用例键、可被 AIXML 常量表达的键、HEXSTR 编/解码样本、API
   String 编码/格式/往返/逐值编码样本、浮点编码样本、枚举匹配样本与差异清单。
 - `safestr_samples.h` / `errstr_samples.h` 含对应编码方案的双向样本。

@@ -135,6 +135,8 @@
 - 相等性：`csm_arg_type_equal()` 深比较类型码、子类型、名字、数组的维数与元素类型、
   簇的字段名与字段类型、枚举项等结构信息（返回 1 表示相等、0 表示不等）；名字计入比较，
   `csm_arg_type_named(t, "")` 与无名类型不相等（但 TD 编码上等价，空名按无名写出）。
+  `csm_arg_parse_td()` / `csm_arg_decode_blob()` 解出的簇，每个字段类型自身也以字段名
+  命名；与之比较的期望类型需用 `csm_arg_type_named(field_type, field_name)` 构造字段类型。
   两侧都传 `NULL` 视为相等，仅一侧为 `NULL` 返回 0。
 - 时间戳类型是 `0x54` + 子类型 `0x0006`，其内层簇为 4 个无名 `I32`；错误簇类型是字段为
   `status`（Boolean）、`code`（I32）、`source`（String）的普通簇，类型码为
