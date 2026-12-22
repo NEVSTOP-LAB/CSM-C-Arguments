@@ -27,6 +27,9 @@ Complex（`CSG` / `CDB`）、String、Path、Picture、Refnum、Enum、Timestamp
 Cluster、Error、Variant blob、Waveform，以及经 `HEXSTR` 承载的其他类型（含嵌套 variant）。
 具体对应关系见「数据类型对应」。
 
+variant blob 记录表中的 `0xF1` typedef 记录（如 Image data 簇 `imagedata.ctl`）在解析时
+保留控件名与标识信息；重新编码 blob 可逐字节还原，独立 TD 输出解开 typedef 后的簇。
+
 不在支持范围：扩展精度浮点 `EXT`（`0x0B`）、扩展精度复数 `CXT`（`0x0E`）与带物理单位的
 数值（`0x19..0x1E`）。CSM API String 的 Float / Complex 只定义 `SGL` / `DBL` 与
 `CSG` / `CDB`。这些类型码可被类型表识别，编码与解码都返回 `CSM_ARG_ERROR_FORMAT`，

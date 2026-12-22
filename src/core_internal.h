@@ -27,6 +27,11 @@ struct csm_arg_type {
     uint8_t type_code;
     uint16_t sub_type;
     uint8_t has_name; /* 区分“无名字”与“空名字” */
+    uint8_t has_typedef;
+    uint32_t typedef_id0;
+    uint32_t typedef_id1;
+    char *typedef_name;
+    size_t typedef_name_len;
     char *name;
     size_t name_len;
     uint16_t ndims;
@@ -103,6 +108,9 @@ csm_arg_status_t csm_arg__type_new_waveform(const csm_arg_type_t *element,
                                             csm_arg_type_t **out);
 csm_arg_status_t csm_arg__type_new_named(const csm_arg_type_t *type, csm_arg_str_view_t name,
                                          csm_arg_type_t **out);
+csm_arg_status_t csm_arg__type_set_typedef(csm_arg_type_t *type, csm_arg_str_view_t name,
+                                           uint32_t id0, uint32_t id1);
+void csm_arg__type_move_typedef(csm_arg_type_t *dst, csm_arg_type_t *src);
 
 /* ---- 值的内部构造（返回状态） ---- */
 

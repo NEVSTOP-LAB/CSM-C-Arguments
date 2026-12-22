@@ -9,7 +9,9 @@
  *   build_td(expected) reproduces them.
  * - The table TDs of #28 (trailing 00 beyond total_size) and #29 (root record
  *   form) are checked against the records in the measured blobs.
- * - PQ (0x1A) and Image typedef (0xF1) samples are rejected with FORMAT.
+ * - Image typedef (0xF1) samples #30-#34 and #36 decode, rebuild their record
+ *   tables and re-encode byte-for-byte.
+ * - PQ (0x1A) sample #26 is rejected with FORMAT.
  */
 
 #include "labview_case_builders.h"
@@ -33,7 +35,7 @@ static const poc_variant_sample_t *poc_find(int no)
 
 static int poc_is_unsupported(int no)
 {
-    return no == 26 || (no >= 30 && no <= 36);
+    return no == 26;
 }
 
 static size_t poc_hex(const char *hex, uint8_t *out)
@@ -478,6 +480,225 @@ static void test_poc_table_td_29(void)
     csm_arg_type_release(expected);
 }
 
+/* ---- Image data typedef (0xF1) samples ---- */
+
+static size_t poc_f1_root_offset(const uint8_t *blob, size_t size, size_t *root_size_out)
+{
+    uint32_t count;
+    size_t pos = 8u;
+    size_t index;
+    size_t root_off = 0u;
+    size_t root_size = 0u;
+
+    if (size < 8u) {
+        return 0u;
+    }
+    count = ((uint32_t)blob[4] << 24) | ((uint32_t)blob[5] << 16) |
+            ((uint32_t)blob[6] << 8) | (uint32_t)blob[7];
+    for (index = 0; index < (size_t)count; ++index) {
+        if (pos + 4u > size) {
+            return 0u;
+        }
+        root_off = pos;
+        root_size = ((size_t)blob[pos] << 8) | (size_t)blob[pos + 1u];
+        if (root_size < 4u || pos + root_size > size) {
+            return 0u;
+        }
+        pos += root_size;
+    }
+    if (root_size_out != NULL) {
+        *root_size_out = root_size;
+    }
+    return root_off;
+}
+
+static void test_poc_f1_typedef_samples(void)
+{
+    static const int sample_numbers[] = {30, 31, 32, 33, 34, 36};
+    static const char *const field_names[6] = {"image type", "image depth", "image",
+                                               "mask",       "colors",      "Rectangle"};
+    static const uint8_t field_codes[6] = {CSM_ARG_TYPE_I32, CSM_ARG_TYPE_I32,
+                                          CSM_ARG_TYPE_ARRAY, CSM_ARG_TYPE_ARRAY,
+                                          CSM_ARG_TYPE_ARRAY, CSM_ARG_TYPE_CLUSTER};
+    size_t sample_index;
+
+    for (sample_index = 0;
+         sample_index < sizeof(sample_numbers) / sizeof(sample_numbers[0]);
+         ++sample_index) {
+        int no = sample_numbers[sample_index];
+        uint8_t blob[POC_MAX_BYTES];
+        size_t size = poc_blob(no, blob);
+        size_t blob_size = 0u;
+        csm_arg_parsed_variant_t parsed;
+        csm_arg_value_t *value = NULL;
+        csm_arg_type_t *type = NULL;
+        csm_arg_type_t *record_root = NULL;
+        csm_arg_type_t *reparsed = NULL;
+        csm_arg_type_t *renamed = NULL;
+        csm_arg_decoded_attribute_t *attributes = NULL;
+        size_t attribute_count = 0u;
+        csm_arg_bytes_t records = {0};
+        csm_arg_bytes_t rebuilt = {0};
+        csm_arg_bytes_t from_named = {0};
+        csm_arg_bytes_t td = {0};
+        uint32_t declared;
+        size_t record_count = 0u;
+        size_t root_index = 0u;
+        size_t next = 0u;
+        size_t field_index;
+
+        memset(&parsed, 0, sizeof(parsed));
+        TEST_OK(csm_arg_blob_size(blob, size, 0u, &blob_size));
+        TEST_U64_EQ(blob_size, size);
+        TEST_OK(csm_arg_decode_blob(blob, size, 0u, &value, &type, &attributes,
+                                    &attribute_count));
+        TEST_CHECK_MSG(attribute_count == 0u, "#%d attribute count", no);
+        TEST_OK(csm_arg_parse_blob(blob, size, 0u, &parsed));
+
+        declared = ((uint32_t)blob[4] << 24) | ((uint32_t)blob[5] << 16) |
+                   ((uint32_t)blob[6] << 8) | (uint32_t)blob[7];
+        TEST_OK(csm_arg_parse_record_table(blob, size, 8u, declared, &record_root, &next));
+        TEST_CHECK(record_root != NULL);
+        TEST_OK(csm_arg_build_record_table(record_root, &records, &record_count, &root_index));
+        TEST_U64_EQ(record_count, declared);
+        TEST_U64_EQ(root_index, declared - 1u);
+        TEST_CHECK_MSG(records.len == next - 8u &&
+                           (records.len == 0u ||
+                            memcmp(records.data, blob + 8u, records.len) == 0),
+                       "#%d record table differs from LabVIEW bytes", no);
+        TEST_OK(csm_arg_build_blob(value, record_root, NULL, 0u, &rebuilt));
+        TEST_CHECK_MSG(poc_bytes_eq(&rebuilt, blob, size),
+                       "#%d record-table type re-encode differs", no);
+        csm_arg_bytes_free(&rebuilt);
+
+        TEST_CHECK(type != NULL && csm_arg_type_code(type) == CSM_ARG_TYPE_CLUSTER);
+        TEST_STR_EQ(csm_arg_type_name(type), "image data");
+        TEST_U64_EQ(csm_arg_type_field_count(type), 6u);
+        for (field_index = 0;
+             field_index < 6u && field_index < csm_arg_type_field_count(type);
+             ++field_index) {
+            const csm_arg_type_t *field_type = csm_arg_type_field_type(type, field_index);
+            TEST_STR_EQ(csm_arg_type_field_name(type, field_index), field_names[field_index]);
+            TEST_CHECK(field_type != NULL && csm_arg_type_code(field_type) ==
+                                                field_codes[field_index]);
+        }
+        if (csm_arg_type_field_count(type) == 6u) {
+            const csm_arg_type_t *image = csm_arg_type_field_type(type, 2u);
+            const csm_arg_type_t *mask = csm_arg_type_field_type(type, 3u);
+            const csm_arg_type_t *colors = csm_arg_type_field_type(type, 4u);
+            const csm_arg_type_t *rectangle = csm_arg_type_field_type(type, 5u);
+            TEST_CHECK(csm_arg_type_code(csm_arg_type_element(image)) == CSM_ARG_TYPE_U8);
+            TEST_CHECK(csm_arg_type_code(csm_arg_type_element(mask)) == CSM_ARG_TYPE_U8);
+            TEST_CHECK(csm_arg_type_code(csm_arg_type_element(colors)) == CSM_ARG_TYPE_U32);
+            TEST_U64_EQ(csm_arg_type_field_count(rectangle), 4u);
+        }
+        TEST_CHECK(value != NULL && csm_arg_value_kind(value) == CSM_ARG_VALUE_CLUSTER);
+        TEST_U64_EQ(csm_arg_value_cluster_count(value), 6u);
+
+        /* Named copies keep the typedef metadata so re-encoding stays F1. */
+        renamed = csm_arg_type_named(type, csm_arg_type_name(type));
+        TEST_CHECK(renamed != NULL);
+        if (renamed != NULL) {
+            TEST_OK(csm_arg_build_blob(value, renamed, NULL, 0u, &from_named));
+            TEST_CHECK_MSG(poc_bytes_eq(&from_named, blob, size),
+                           "#%d named type re-encode differs", no);
+            csm_arg_bytes_free(&from_named);
+            csm_arg_type_release(renamed);
+        }
+
+        /* Standalone TD is the unwrapped cluster (no F1) and round-trips. */
+        TEST_OK(csm_arg_build_td(type, &td));
+        TEST_CHECK(td.len >= 4u && td.data[3] == CSM_ARG_TYPE_CLUSTER);
+        TEST_OK(csm_arg_parse_td(td.data, td.len, 0u, &reparsed, &next));
+        TEST_U64_EQ(next, td.len);
+        TEST_CHECK_MSG(csm_arg_type_equal(reparsed, type), "#%d TD round trip", no);
+        csm_arg_bytes_free(&td);
+
+        csm_arg_parsed_variant_free(&parsed);
+        csm_arg_decoded_attributes_free(attributes, attribute_count);
+        csm_arg_bytes_free(&records);
+        csm_arg_type_release(reparsed);
+        csm_arg_type_release(record_root);
+        csm_arg_type_release(type);
+        csm_arg_value_release(value);
+    }
+}
+
+static void test_poc_f1_metadata_and_malformed(void)
+{
+    uint8_t blob[POC_MAX_BYTES];
+    uint8_t bad[POC_MAX_BYTES];
+    size_t size = poc_blob(30, blob);
+    size_t root_size = 0u;
+    size_t root_off = poc_f1_root_offset(blob, size, &root_size);
+    size_t inner_off;
+    uint8_t control_len;
+    csm_arg_value_t *value = NULL;
+    csm_arg_type_t *type = NULL;
+    csm_arg_type_t *parsed_type = NULL;
+    csm_arg_bytes_t rebuilt = {0};
+    size_t next = 0u;
+
+    TEST_CHECK(root_off != 0u && root_off + root_size <= size);
+    if (root_off == 0u || root_off + root_size > size) {
+        return;
+    }
+    TEST_CHECK(blob[root_off + 3u] == 0xF1u);
+    control_len = blob[root_off + 12u];
+    TEST_U64_EQ(control_len, 13u);
+    inner_off = root_off + 13u + (size_t)control_len;
+    TEST_CHECK(inner_off + 30u == root_off + root_size);
+
+    /* Arbitrary u32 ids and control name bytes are preserved. */
+    memcpy(bad, blob, size);
+    bad[root_off + 4u] = 0x12u;
+    bad[root_off + 5u] = 0x34u;
+    bad[root_off + 6u] = 0x56u;
+    bad[root_off + 7u] = 0x78u;
+    bad[root_off + 8u] = 0x9Au;
+    bad[root_off + 9u] = 0xBCu;
+    bad[root_off + 10u] = 0xDEu;
+    bad[root_off + 11u] = 0xF0u;
+    memcpy(bad + root_off + 13u, "custom_name.c", 13u);
+    TEST_OK(csm_arg_decode_blob(bad, size, 0u, &value, &type, NULL, NULL));
+    TEST_OK(csm_arg_build_blob(value, type, NULL, 0u, &rebuilt));
+    TEST_CHECK_MSG(poc_bytes_eq(&rebuilt, bad, size),
+                   "F1 metadata was not preserved byte-for-byte");
+    csm_arg_bytes_free(&rebuilt);
+    csm_arg_type_release(type);
+    csm_arg_value_release(value);
+    value = NULL;
+    type = NULL;
+
+    /* F1 is a record-table form; standalone TD rejects it. */
+    TEST_FORMAT_ERROR(csm_arg_parse_td(blob + root_off, root_size, 0u, &parsed_type, &next));
+    TEST_CHECK(parsed_type == NULL);
+
+    /* Truncated inside the F1 header. */
+    TEST_FORMAT_ERROR(csm_arg_decode_blob(blob, root_off + 10u, 0u, &value, &type, NULL, NULL));
+    TEST_CHECK(value == NULL && type == NULL);
+    TEST_FORMAT_ERROR(csm_arg_blob_size(blob, root_off + 10u, 0u, &next));
+
+    /* Inner cluster declared size must equal physical length + 4. */
+    memcpy(bad, blob, size);
+    bad[inner_off + 1u] = (uint8_t)(blob[inner_off + 1u] - 1u);
+    TEST_FORMAT_ERROR(csm_arg_decode_blob(bad, size, 0u, &value, &type, NULL, NULL));
+    TEST_CHECK(value == NULL && type == NULL);
+    TEST_FORMAT_ERROR(csm_arg_blob_size(bad, size, 0u, &next));
+
+    /* Inner record must be a cluster. */
+    memcpy(bad, blob, size);
+    bad[inner_off + 3u] = CSM_ARG_TYPE_ARRAY;
+    TEST_FORMAT_ERROR(csm_arg_decode_blob(bad, size, 0u, &value, &type, NULL, NULL));
+    TEST_CHECK(value == NULL && type == NULL);
+
+    /* Control name pstring must stay inside the outer record. */
+    memcpy(bad, blob, size);
+    bad[root_off + 12u] = 0xFFu;
+    TEST_FORMAT_ERROR(csm_arg_decode_blob(bad, size, 0u, &value, &type, NULL, NULL));
+    TEST_CHECK(value == NULL && type == NULL);
+}
+
 /* ---- Unsupported samples ---- */
 
 static void test_poc_unsupported_rejected(void)
@@ -522,6 +743,8 @@ int main(void)
     test_poc_standalone_tds();
     test_poc_table_td_28();
     test_poc_table_td_29();
+    test_poc_f1_typedef_samples();
+    test_poc_f1_metadata_and_malformed();
     test_poc_unsupported_rejected();
     return TEST_SUMMARY();
 }

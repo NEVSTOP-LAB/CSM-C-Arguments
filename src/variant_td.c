@@ -281,8 +281,71 @@ csm_arg_status_t csm_arg__build_td_at(const csm_arg_type_t *type, int record,
     if (depth > CSM_ARG_MAX_INTERNAL_NESTING) {
         return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "类型嵌套过深，无法编码 TD");
     }
-    csm_arg__buf_init(&spec);
     code = csm_arg_type_code(type);
+    if (record && type->has_typedef) {
+        csm_arg_type_t plain = *type;
+        csm_arg_buf_t inner_record;
+        csm_arg_str_view_t control_name;
+        size_t declared_inner;
+        size_t f1_total_size = 0u;
+
+        if (code != CSM_ARG_TYPE_CLUSTER) {
+            return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 元数据只能附着在簇类型上");
+        }
+        control_name = csm_arg_str_view_of(type->typedef_name, type->typedef_name_len);
+        if (control_name.len > 255u) {
+            return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 控件名过长：%zu 字节（上限 255）",
+                                 control_name.len);
+        }
+        plain.has_typedef = 0u;
+        plain.typedef_id0 = 0u;
+        plain.typedef_id1 = 0u;
+        plain.typedef_name = NULL;
+        plain.typedef_name_len = 0u;
+        csm_arg__buf_init(&inner_record);
+        status = csm_arg__build_td_at(&plain, 1, child_indices, child_count, &inner_record,
+                                      depth + 1u);
+        if (status == CSM_ARG_OK && inner_record.len > 65535u - 4u) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 内层簇记录长度超过 16 位上限");
+        }
+        if (status == CSM_ARG_OK) {
+            declared_inner = inner_record.len + 4u;
+            inner_record.data[0] = (uint8_t)(declared_inner >> 8);
+            inner_record.data[1] = (uint8_t)(declared_inner & 0xFFu);
+            f1_total_size = 4u + 8u + 1u + control_name.len + inner_record.len;
+            if (f1_total_size > 65535u) {
+                status = csm_arg__fail(CSM_ARG_ERROR_FORMAT,
+                                       "typedef 记录长度 %zu 超过 16 位上限", f1_total_size);
+            }
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_u16(out, (uint16_t)f1_total_size);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_byte(out, 0u);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_byte(out, 0xF1u);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_u32(out, type->typedef_id0);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_u32(out, type->typedef_id1);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append_byte(out, (uint8_t)control_name.len);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append(out, control_name.data, control_name.len);
+        }
+        if (status == CSM_ARG_OK) {
+            status = csm_arg__buf_append(out, inner_record.data, inner_record.len);
+        }
+        csm_arg__buf_free(&inner_record);
+        return status;
+    }
+    csm_arg__buf_init(&spec);
 
     if (csm_arg__is_string_like(code)) {
         status = csm_arg__buf_append_i32(&spec, -1);
@@ -418,9 +481,21 @@ csm_arg_status_t csm_arg__build_td_at(const csm_arg_type_t *type, int record,
     return status;
 }
 
+typedef struct td_record_memo {
+    const csm_arg_type_t *type;
+    uint16_t index;
+} td_record_memo_t;
+
+typedef struct td_record_memo_list {
+    td_record_memo_t *items;
+    size_t count;
+    size_t cap;
+} td_record_memo_list_t;
+
 static csm_arg_status_t build_record_visit(const csm_arg_type_t *type, csm_arg_buf_t *records,
                                            size_t *record_count, unsigned depth,
-                                           uint16_t *out_index)
+                                           uint16_t *out_index, td_record_memo_list_t *memo,
+                                           int track)
 {
     csm_arg_status_t status = CSM_ARG_OK;
     uint16_t *indices = NULL;
@@ -428,6 +503,7 @@ static csm_arg_status_t build_record_visit(const csm_arg_type_t *type, csm_arg_b
     uint16_t child_index = 0;
     uint8_t code;
     size_t index;
+    size_t memo_index;
 
     if (type == NULL) {
         return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "类型为空指针");
@@ -435,10 +511,18 @@ static csm_arg_status_t build_record_visit(const csm_arg_type_t *type, csm_arg_b
     if (depth > CSM_ARG_MAX_INTERNAL_NESTING) {
         return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "类型嵌套过深，无法构建记录表");
     }
+    if (track) {
+        for (memo_index = 0u; memo_index < memo->count; ++memo_index) {
+            if (memo->items[memo_index].type == type) {
+                *out_index = memo->items[memo_index].index;
+                return CSM_ARG_OK;
+            }
+        }
+    }
     code = csm_arg_type_code(type);
     if (code == CSM_ARG_TYPE_ARRAY) {
         status = build_record_visit(csm_arg_type_element(type), records, record_count,
-                                    depth + 1u, &child_index);
+                                    depth + 1u, &child_index, memo, 1);
         if (status != CSM_ARG_OK) {
             return status;
         }
@@ -463,7 +547,7 @@ static csm_arg_status_t build_record_visit(const csm_arg_type_t *type, csm_arg_b
             status = effective_field_type(field_name, field_type, &effective, &owned);
             if (status == CSM_ARG_OK) {
                 status = build_record_visit(effective, records, record_count, depth + 1u,
-                                            &indices[index]);
+                                            &indices[index], memo, owned ? 0 : 1);
                 if (owned) {
                     csm_arg_type_release(effective);
                 }
@@ -481,6 +565,26 @@ static csm_arg_status_t build_record_visit(const csm_arg_type_t *type, csm_arg_b
             status = csm_arg__build_td_at(type, 1, indices, index_count, records, depth);
             if (status == CSM_ARG_OK) {
                 ++*record_count;
+                if (track) {
+                    if (memo->count == memo->cap) {
+                        size_t new_cap = memo->cap != 0u ? memo->cap * 2u : 16u;
+                        td_record_memo_t *items;
+                        if (new_cap < memo->cap ||
+                            new_cap > SIZE_MAX / sizeof(*items)) {
+                            return csm_arg__fail(CSM_ARG_ERROR_NO_MEMORY, "内存不足");
+                        }
+                        items = (td_record_memo_t *)csm_arg__realloc(
+                            memo->items, new_cap * sizeof(*items));
+                        if (items == NULL) {
+                            return CSM_ARG_ERROR_NO_MEMORY;
+                        }
+                        memo->items = items;
+                        memo->cap = new_cap;
+                    }
+                    memo->items[memo->count].type = type;
+                    memo->items[memo->count].index = *out_index;
+                    ++memo->count;
+                }
             }
         }
     }
@@ -496,11 +600,14 @@ csm_arg_status_t csm_arg__build_record_table(const csm_arg_type_t *type, csm_arg
     csm_arg_status_t status;
     size_t record_count = 0;
     uint16_t root = 0;
+    td_record_memo_list_t memo;
 
     if (type == NULL || records == NULL || root_index == NULL || count == NULL) {
         return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "记录表构建参数无效");
     }
-    status = build_record_visit(type, records, &record_count, 0u, &root);
+    memset(&memo, 0, sizeof(memo));
+    status = build_record_visit(type, records, &record_count, 0u, &root, &memo, 1);
+    free(memo.items);
     if (status != CSM_ARG_OK) {
         return status;
     }
@@ -568,7 +675,7 @@ static csm_arg_status_t read_pstring(const uint8_t *data, size_t size, size_t *p
 csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t offset, int record,
                                       unsigned depth, csm_arg_type_t **type_out,
                                       size_t *next_offset, uint16_t **children_out,
-                                      size_t *child_count_out)
+                                      size_t *child_count_out, size_t forced_end)
 {
     csm_arg_status_t status = CSM_ARG_OK;
     csm_arg_type_t *type = NULL;
@@ -587,6 +694,7 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
     uint8_t code;
     size_t index;
     int name_found = 0;
+    int is_typedef_record = 0;
     const char *name_data = NULL;
     size_t name_len = 0;
 
@@ -618,16 +726,101 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
         status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "TD 长度 %zu 小于头部长度", size_field);
         goto done;
     }
-    status = csm_arg__check_available(size, offset, (uint64_t)size_field, "TD");
-    if (status != CSM_ARG_OK) {
-        goto done;
+    if (forced_end != 0u) {
+        if (forced_end < offset + 4u || forced_end > size) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "TD 的物理结束位置越界");
+            goto done;
+        }
+        end = forced_end;
+    } else {
+        status = csm_arg__check_available(size, offset, (uint64_t)size_field, "TD");
+        if (status != CSM_ARG_OK) {
+            goto done;
+        }
+        end = offset + size_field;
     }
     flags = data[offset + 2u];
     code = data[offset + 3u];
-    end = offset + size_field;
     pos = offset + 4u;
 
-    if (csm_arg__is_string_like(code)) {
+    if (code == 0xF1u) {
+        uint32_t typedef_id0;
+        uint32_t typedef_id1;
+        csm_arg_str_view_t control_name;
+        csm_arg_type_t *f1_inner_type = NULL;
+        uint16_t *inner_children = NULL;
+        size_t inner_child_count = 0u;
+        size_t inner_pos;
+        size_t inner_next = 0u;
+        size_t inner_declared;
+        size_t physical_inner;
+
+        if (!record) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT,
+                                   "0xF1 typedef 记录只能出现在 blob 记录表中");
+            goto done;
+        }
+        if (end - pos < 4u) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 记录缺少第一个 u32");
+            goto done;
+        }
+        typedef_id0 = csm_arg__get_u32(data + pos);
+        pos += 4u;
+        if (end - pos < 4u) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 记录缺少第二个 u32");
+            goto done;
+        }
+        typedef_id1 = csm_arg__get_u32(data + pos);
+        pos += 4u;
+        status = read_pstring(data, size, &pos, end, &control_name);
+        if (status != CSM_ARG_OK) {
+            goto done;
+        }
+        inner_pos = pos;
+        if (end - inner_pos < 4u) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 记录缺少内层簇记录");
+            goto done;
+        }
+        if (data[inner_pos + 3u] != CSM_ARG_TYPE_CLUSTER) {
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT,
+                                   "typedef 内层记录类型码 0x%02X 不是簇",
+                                   (unsigned)data[inner_pos + 3u]);
+            goto done;
+        }
+        inner_declared = csm_arg__get_u16(data + inner_pos);
+        physical_inner = end - inner_pos;
+        if (inner_declared != physical_inner + 4u) {
+            status = csm_arg__fail(
+                CSM_ARG_ERROR_FORMAT,
+                "typedef 内层簇声明长度 %zu 与物理长度 %zu 不相符（应为物理长度 + 4）",
+                inner_declared, physical_inner);
+            goto done;
+        }
+        status = csm_arg__parse_td_at(data, size, inner_pos, 1, depth + 1u, &f1_inner_type,
+                                      &inner_next, &inner_children, &inner_child_count, end);
+        if (status != CSM_ARG_OK) {
+            goto done;
+        }
+        if (inner_next != end || f1_inner_type == NULL ||
+            csm_arg_type_code(f1_inner_type) != CSM_ARG_TYPE_CLUSTER) {
+            csm_arg_type_release(f1_inner_type);
+            free(inner_children);
+            status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 内层簇记录解析不完整");
+            goto done;
+        }
+        status = csm_arg__type_set_typedef(f1_inner_type, control_name, typedef_id0, typedef_id1);
+        if (status != CSM_ARG_OK) {
+            csm_arg_type_release(f1_inner_type);
+            free(inner_children);
+            goto done;
+        }
+        type = f1_inner_type;
+        children.items = inner_children;
+        children.count = inner_child_count;
+        children.cap = inner_child_count;
+        is_typedef_record = 1;
+        pos = end;
+    } else if (csm_arg__is_string_like(code)) {
         status = csm_arg__check_available(size, pos, 4u, "文本类型的尺寸字段");
         if (status != CSM_ARG_OK) {
             goto done;
@@ -701,7 +894,7 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
         } else {
             size_t next_pos = 0;
             status = csm_arg__parse_td_at(data, size, pos, 0, depth + 1u, &element_type,
-                                          &next_pos, NULL, NULL);
+                                          &next_pos, NULL, NULL, 0u);
             if (status != CSM_ARG_OK) {
                 goto done;
             }
@@ -773,7 +966,7 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
                     csm_arg_str_view_t field_name;
                     size_t next_pos = 0;
                     status = csm_arg__parse_td_at(data, size, pos, 0, depth + 1u, &field_type,
-                                                  &next_pos, NULL, NULL);
+                                                  &next_pos, NULL, NULL, 0u);
                     if (status != CSM_ARG_OK) {
                         goto done;
                     }
@@ -809,7 +1002,7 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
             size_t next_pos = 0;
             const csm_arg_type_t *element = NULL;
             status = csm_arg__parse_td_at(data, size, pos, 0, depth + 1u, &inner_type,
-                                          &next_pos, NULL, NULL);
+                                          &next_pos, NULL, NULL, 0u);
             if (status != CSM_ARG_OK) {
                 goto done;
             }
@@ -866,7 +1059,7 @@ csm_arg_status_t csm_arg__parse_td_at(const uint8_t *data, size_t size, size_t o
         status = csm_arg__fail(CSM_ARG_ERROR_FORMAT, "TD 的类型描述段越过记录结尾");
         goto done;
     }
-    if ((flags & CSM_ARG_FLAG_HAS_NAME) != 0u) {
+    if (!is_typedef_record && (flags & CSM_ARG_FLAG_HAS_NAME) != 0u) {
         for (size_t skip = 0; skip < 2u; ++skip) {
             size_t start;
             size_t stop;
@@ -1059,6 +1252,9 @@ static csm_arg_status_t resolve_records(td_record_entry_t *records, size_t count
         } else {
             resolved[index] = base;
         }
+        if (records[index].type->has_typedef) {
+            csm_arg__type_move_typedef(resolved[index], records[index].type);
+        }
         csm_arg_type_release(records[index].type);
         records[index].type = NULL;
         depths[index] = depth;
@@ -1114,7 +1310,7 @@ csm_arg_status_t csm_arg__parse_record_table(const uint8_t *data, size_t size, s
         size_t next = 0;
         size_t k;
         status = csm_arg__parse_td_at(data, size, pos, 1, 0u, &type, &next, &children,
-                                      &child_count);
+                                      &child_count, 0u);
         if (status != CSM_ARG_OK) {
             goto done;
         }
@@ -1214,7 +1410,7 @@ csm_arg_status_t csm_arg_parse_td(const uint8_t *data, size_t size, size_t offse
     if (data == NULL && size != 0u) {
         return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "parse_td 的数据指针为空");
     }
-    status = csm_arg__parse_td_at(data, size, offset, 0, 0u, &result, &next, NULL, NULL);
+    status = csm_arg__parse_td_at(data, size, offset, 0, 0u, &result, &next, NULL, NULL, 0u);
     if (status != CSM_ARG_OK) {
         return status;
     }

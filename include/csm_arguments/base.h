@@ -53,7 +53,7 @@ CSM_ARGUMENTS_API size_t csm_arg_strlen(const char *text);
  * dst == NULL 或 dst_size == 0：不写任何字节，返回 CSM_ARG_ERROR_INVALID_ARGUMENT。
  * src == NULL：按空串处理；dst 有效且 dst_size > 0 时只写 dst[0] = '\0'，返回 CSM_ARG_OK。
  * src 长度 L 且 dst_size >= L + 1：写入 L + 1 字节（含 NUL），返回 CSM_ARG_OK，不清零多余缓冲区。
- * 0 < dst_size <= L：截断，写入 dst_size - 1 个字节并保证 dst[dst_size - 1] == '\0'，
+ * 0 < dst_size <= L：截断，写入 dst_size - 1 个内容字节并在末位写 NUL（共 dst_size 字节），
  * 返回 CSM_ARG_ERROR_FORMAT，csm_arg_last_error() 给出原因。
  * dst == src 时跳过 memcpy，不执行自复制。 */
 CSM_ARGUMENTS_API csm_arg_status_t csm_arg_strcpy(char *dst, size_t dst_size, const char *src);

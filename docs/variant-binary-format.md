@@ -82,7 +82,7 @@ C 侧 `csm_arg_empty_variant_blob()` 返回该字节序列的借用视图；`CSM
 | `53` | Variant（嵌套 blob） | 变长 |
 | `54` | Waveform / Timestamp（由子类型区分） | 见下 |
 | `70` | Refnum | 4 |
-| `F1` | Typedef 记录（仅出现在 blob 记录表中，如 Image data 簇 `imagedata.ctl`；未实现，解码拒绝） | — |
+| `F1` | Typedef 记录（仅出现在 blob 记录表中，如 Image data 簇 `imagedata.ctl`；见下文） | 同内层簇 |
 
 类型码 `≤ 0x1F` 属于数值族。未列出的类型码不属于支持范围，遇到时返回
 `CSM_ARG_ERROR_FORMAT`。`EXT`（`0x0B`）、`CXT`（`0x0E`）与 `0x19..0x1E`、`0x37` 可被
@@ -152,6 +152,35 @@ blob 记录与独立 TD 有两条差别：
 因此记录表按后序排列：子记录在前，根记录是最后一条。记录引用的下标必须小于当前记录
 下标，违反时返回 `CSM_ARG_ERROR_FORMAT`。
 
+### 0xF1 typedef 记录
+
+`0xF1` 只出现在 blob 记录表中，包装一个内层簇记录：
+
+```text
+TypedefRecord :=
+    u16  total_size       ; 本条 F1 记录的总字节数
+    u8   flags            ; 实测为 00
+    u8   type_code        ; F1
+    u32  typedef_id0
+    u32  typedef_id1
+    u8   control_len
+    control_len bytes control_name   ; pstring 控件名，无对齐补齐
+    <inner cluster record>           ; 0x50 簇记录
+```
+
+内层簇记录自声明的 `size` 比物理长度多 4 字节，记录边界只按外层 `F1` 的 `total_size`
+前进。内层簇的字段以 `u16` 子记录索引引用更早的记录，链接规则与普通 Cluster 记录相同。
+
+解码后得到的值是该内层簇的值，类型是内层簇类型；类型对象在内部保留 typedef 元数据
+（控件名与两个 `u32`）。用同一类型重新编码 blob 记录表时恢复 `F1` 记录，并逐字节还原
+原始 blob。独立 TD（`csm_arg_build_td()` / `csm_arg_parse_td()`）始终表示解开 typedef
+后的簇，不含 `F1`；独立 TD 解析遇到 `F1` 返回 `CSM_ARG_ERROR_FORMAT`。`csm_arg_type_equal()`
+按解开 typedef 后的结构比较。
+
+记录表允许共享子记录（例如 Image data 的 `image` 与 `mask` 两个数组引用同一条 `U8`
+记录）。构建记录表时，同一类型对象重复出现会复用已输出的记录下标，从而保持 LabVIEW
+原始记录的共享关系。
+
 ## 数据区
 
 | 类型 | 布局 |
@@ -200,6 +229,9 @@ C 侧值模型与数据区的对应：`CSM_ARG_VALUE_NULL`、`CSM_ARG_VALUE_BOOL
 | 嵌套深度 | 超过 64 层 | `CSM_ARG_ERROR_FORMAT` |
 | 属性个数 | 超过 65536 | `CSM_ARG_ERROR_FORMAT` |
 | 类型码 | 不在类型表中 | `CSM_ARG_ERROR_FORMAT` |
+| `F1` 出现位置 | 独立 TD 中出现 `F1` | `CSM_ARG_ERROR_FORMAT` |
+| `F1` 内层记录 | 类型码不是 `0x50` 簇，或内层声明 `size` 不等于物理长度 + 4 | `CSM_ARG_ERROR_FORMAT` |
+| `F1` 控件名 / 两个 `u32` | 越过外层记录的 `total_size` 边界 | `CSM_ARG_ERROR_FORMAT` |
 
 计数按“每个元素至少占多少字节”折算，因此声明一个极大的计数不会变成长时间循环或大块
 分配。嵌套深度按**链接出的类型**累计，而不是按递归深度。记录表用子记录下标表达嵌套。

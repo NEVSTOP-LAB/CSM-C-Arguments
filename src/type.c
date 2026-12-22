@@ -30,6 +30,48 @@ static csm_arg_status_t copy_view_bytes(csm_arg_str_view_t text, char **out, siz
     return CSM_ARG_OK;
 }
 
+csm_arg_status_t csm_arg__type_set_typedef(csm_arg_type_t *type, csm_arg_str_view_t name,
+                                           uint32_t id0, uint32_t id1)
+{
+    csm_arg_status_t status;
+    char *copy = NULL;
+    size_t copy_len = 0u;
+
+    if (type == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "类型为空指针");
+    }
+    if (type->type_code != CSM_ARG_TYPE_CLUSTER) {
+        return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "typedef 元数据只能附着在簇类型上");
+    }
+    status = copy_view_bytes(name, &copy, &copy_len);
+    if (status != CSM_ARG_OK) {
+        return status;
+    }
+    free(type->typedef_name);
+    type->typedef_name = copy;
+    type->typedef_name_len = copy_len;
+    type->typedef_id0 = id0;
+    type->typedef_id1 = id1;
+    type->has_typedef = 1u;
+    return CSM_ARG_OK;
+}
+
+void csm_arg__type_move_typedef(csm_arg_type_t *dst, csm_arg_type_t *src)
+{
+    if (dst == NULL || src == NULL || !src->has_typedef) {
+        return;
+    }
+    free(dst->typedef_name);
+    dst->typedef_name = src->typedef_name;
+    dst->typedef_name_len = src->typedef_name_len;
+    dst->typedef_id0 = src->typedef_id0;
+    dst->typedef_id1 = src->typedef_id1;
+    dst->has_typedef = 1u;
+    src->typedef_name = NULL;
+    src->typedef_name_len = 0u;
+    src->has_typedef = 0u;
+}
+
 static int is_enum_code(uint8_t type_code)
 {
     return type_code == CSM_ARG_TYPE_ENUM_U8 || type_code == CSM_ARG_TYPE_ENUM_U16 ||
@@ -295,6 +337,15 @@ csm_arg_status_t csm_arg__type_new_named(const csm_arg_type_t *type, csm_arg_str
             result->item_count = index + 1u;
         }
     }
+    if (type->has_typedef) {
+        status = csm_arg__type_set_typedef(
+            result, csm_arg_str_view_of(type->typedef_name, type->typedef_name_len),
+            type->typedef_id0, type->typedef_id1);
+        if (status != CSM_ARG_OK) {
+            csm_arg_type_release(result);
+            return status;
+        }
+    }
     *out = result;
     return CSM_ARG_OK;
 }
@@ -464,6 +515,7 @@ void csm_arg_type_release(csm_arg_type_t *type)
     if (csm_arg__refcount_dec(&type->refcount) != 0u) {
         return;
     }
+    free(type->typedef_name);
     free(type->name);
     csm_arg_type_release(type->element);
     for (index = 0; index < type->field_count; ++index) {
