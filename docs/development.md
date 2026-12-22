@@ -249,7 +249,8 @@ python tools/update_massdata_binaries.py --ref Dev_2026Q4
 3. 与 `--reference` 指定的 Git 引用比较，默认比较 `HEAD`。
 
 `.github/workflows/update-massdata-binaries.yml` 每日及手动检查 `Dev_2026Q4`，
-有变化时更新版本号、运行 Linux 测试并直接提交到 `main`，随后触发 `main` 的 CI；
+有变化时运行 Linux 测试并直接提交二进制到 `main`，不修改 `CSM-C-Arguments` 版本号；
+随后触发 `main` 的 CI；
 CI 构建通过后由 `commit-lib` 同步 `lib/`。
 更新后需要：
 
