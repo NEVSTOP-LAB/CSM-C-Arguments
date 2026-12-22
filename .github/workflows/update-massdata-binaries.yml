@@ -1,4 +1,4 @@
-name: Update MassData Source
+name: Update MassData Binaries
 
 on:
   schedule:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: update-massdata-source
+  group: update-massdata-binaries
   cancel-in-progress: false
 
 permissions:
@@ -26,21 +26,32 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: 测试同步工具
-        run: python3 -m unittest discover -s tools -p 'test_update_massdata_source.py'
+      - name: 测试更新器
+        run: python3 -m unittest discover -s tools -p 'test_update_massdata_binaries.py'
 
-      - name: 检查上游源码
+      - name: 检查上游库文件
         id: update
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 tools/update_massdata_source.py --repo "$UPSTREAM_REPO" --ref "$UPSTREAM_REF" \
-            --reference HEAD --bump-version
+          python3 tools/update_massdata_binaries.py --repo "$UPSTREAM_REPO" --ref "$UPSTREAM_REF" --reference HEAD
 
-      - name: 构建并测试
+      - name: 更新版本并测试
         if: steps.update.outputs.changed == 'true'
         run: |
+          python3 - <<'PY'
+          import pathlib
+          import re
+          path = pathlib.Path('CMakeLists.txt')
+          text = path.read_text(encoding='utf-8')
+          def increment(match):
+              return match.group(1) + str(int(match.group(2)) + 1)
+          text, count = re.subn(r'(project\(csm_arguments VERSION \d+\.\d+\.)(\d+)', increment, text, count=1)
+          if count != 1:
+              raise SystemExit('无法更新项目版本')
+          path.write_text(text, encoding='utf-8')
+          PY
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
           cmake --build build --parallel
           ctest --test-dir build --output-on-failure
@@ -49,15 +60,14 @@ jobs:
         if: steps.update.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          UPSTREAM_COMMIT: ${{ steps.update.outputs.commit }}
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git checkout -- lib
           git clean -fd lib
-          git add CMakeLists.txt include/csm_arguments/base.h src/third_party/csm_massdata
-          git commit -m "chore: 同步 MassData 源码 ${UPSTREAM_COMMIT:0:7}"
+          git add CMakeLists.txt src/third_party/csm_massdata
+          git commit -m 'chore: 更新 MassData 二进制'
           git pull --rebase origin main
           git push origin HEAD:main
           gh workflow run CI --ref main

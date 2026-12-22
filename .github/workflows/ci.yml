@@ -157,7 +157,7 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: |
-          $libraries = @(Get-ChildItem lib -Filter 'libcsm_arguments.${{ matrix.arch }}.dll' | Select-Object -ExpandProperty FullName)
+          $libraries = @(Get-ChildItem lib -Filter *.dll | Select-Object -ExpandProperty FullName)
           if ($libraries.Count -eq 0) { throw 'no DLL found' }
           & ./scripts/check_windows_runtime_deps.ps1 -Path $libraries
           if ($LASTEXITCODE -ne 0) { throw 'runtime dependency check failed' }

@@ -4,8 +4,8 @@ CSM（Communicable State Machine）参数字符串的 C 语言核心实现。
 
 CSM 中所有参数与返回值都以字符串承载，背后可以是任意 LabVIEW 数据类型。本库使用 C11
 提供与 LabVIEW 侧一致的编解码能力：既能把 C 值编码成 CSM 参数字符串，也能把 LabVIEW
-产生的参数字符串还原为 C 值。库以动态库导出 C 接口；MassData 共享核心以源码编进本库，
-与 LabVIEW 等加载 MassData 共享库的进程读写同一份共享缓冲区。
+产生的参数字符串还原为 C 值。库以动态库导出 C 接口，MassData 动态链接随仓分发的
+`csm_massdata` 库，与 LabVIEW 等使用同一共享库的进程读写同一份共享缓冲区。
 
 > [!IMPORTANT]
 > 本库是 CSM 参数编解码的核心实现。其他语言模块不重新实现编码规则，而是封装本库的
@@ -38,9 +38,9 @@ Refnum（`0x70`）与 `uint64` 枚举（`0x18`）可以在本库内编解码，�
 > [!NOTE]
 > `MassData` 的载荷是 LabVIEW 扁平化后的数据字节，`DataType` 只是可选类型标签，共享核心
 > 不解释载荷内容。一维数组以 4 字节大端 U32 元素数（array Size）开头，后接大端元素；
-> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库编译
-> `src/third_party/csm_massdata/` 中的共享核心源码（ABI v2），与 LabVIEW 等加载 MassData
-> 共享库的进程共享同一份区域；默认缓存容量 `50000000` 字节，上限 `1073741824` 字节。C 库只提供
+> 例如 `1D DBL` 的 `[1.5, -2.5]` 为 `00 00 00 02` + 两个大端 DBL。本库动态链接
+> `src/third_party/csm_massdata/` 中的共享库（ABI v2），与 LabVIEW 等使用同一共享库的
+> 进程共享同一份区域；默认缓存容量 `50000000` 字节，上限 `1073741824` 字节。C 库只提供
 > 共享核心路径，没有进程内回退，也不读取环境变量切换后端。
 
 ## 数据类型对应
@@ -337,8 +337,8 @@ variant 编解码入口，见 [`docs/c-api.md`](docs/c-api.md)。
 - **时间格式串支持常用指令子集**：支持常用 `strftime` / `strptime` 指令（`%Y`、`%y`、
   `%m`、`%d`、`%H`、`%I`、`%M`、`%S`、`%f`、`%p`、`%j`、`%a`、`%A`、`%b`、`%B`、
   `%z`、`%Z`、`%%` 等），无时区信息的自定义格式文本按本机时区解释与写出。
-- **MassData 只走共享核心**：编进本库的 MassData 共享核心（ABI v2）与 LabVIEW 等加载
-  MassData 共享库的进程共享区域；没有进程内环形缓冲区回退，也没有后端
+- **MassData 只链接共享核心**：动态链接随仓分发的 `csm_massdata` 库（ABI v2），
+  与 LabVIEW 等使用同一共享库的进程共享区域；没有进程内环形缓冲区回退，也没有后端
   切换环境变量。
 - **类型推导规则**：`csm_arg_type_infer()` 对有符号整数推导为 `I32`，对无符号整数推导为
   `U32`（值不超过 `UINT32_MAX`）或 `U64`（超过 `UINT32_MAX`）。
@@ -366,8 +366,8 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
 | --- | --- | --- | --- |
-| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | 系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
-| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
+| Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libcsm_massdata.x64.so.1` 及系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
+| Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 对应架构的 `csm_massdata.*.dll`、系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
 
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
   编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
@@ -377,8 +377,8 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 - 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 > [!NOTE]
-> MassData 共享核心以源码编进 `csm_arguments`，运行时只需部署本库；`CSM_*` MassData
-> 符号不从本库导出。
+> 本仓库包含上游 MassData 预编译库。运行时需同时部署匹配架构的 MassData 库与
+> `csm_arguments` 库；构建和安装时会复制对应依赖，CI 也将其包含在产物中。
 
 ## 构建与测试
 
@@ -392,7 +392,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
-可分发的 `csm_arguments` 动态库与导入库会复制到仓库根目录
+可分发的 `csm_arguments` 动态库、导入库及匹配的 MassData 运行库会复制到仓库根目录
 `lib/`。`lib/` 中跟踪 CI 提交到 `main` 的四平台产物，本地构建会覆盖同名文件。
 测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
@@ -413,13 +413,13 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/variant.h` | variant 二进制 TD、blob、数据区与路径编解码 |
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
-| `src/third_party/csm_massdata/` | MassData 共享核心源码（上游 `core/`）、来源记录与许可 |
+| `src/third_party/csm_massdata/` | MassData 头文件、各平台预编译库与许可 |
 | `lib/` | 四平台可分发动态库，由 `main` 的 CI 提交 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本（`tests/samples/`）与测试构造器 |
-| `tools/` | MassData 源码同步脚本 |
+| `tools/` | MassData 二进制更新脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
 | `docs/` | 格式说明、C 接口文档、多语言封装指南、开发与验证记录 |
-| `.github/workflows/` | CI 构建与测试矩阵、MassData 源码同步 |
+| `.github/workflows/` | CI 构建与测试矩阵、MassData 自动更新 |
 
 ## 文档索引
 
