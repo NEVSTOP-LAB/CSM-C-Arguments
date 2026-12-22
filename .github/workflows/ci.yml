@@ -152,6 +152,8 @@ jobs:
       - name: Build and test Windows
         if: matrix.platform == 'windows'
         shell: powershell
+        env:
+          SOURCE_DATE_EPOCH: "0"
         run: |
           $ErrorActionPreference = 'Stop'
           $env:PATH = "$env:CSM_W64DEVKIT\bin;$env:PATH"
@@ -181,7 +183,9 @@ jobs:
     if: github.event_name != 'pull_request' && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-24.04
     permissions:
+      actions: write
       contents: write
+      pull-requests: read
     env:
       BRANCH: ${{ github.ref_name }}
     steps:
@@ -208,6 +212,7 @@ jobs:
           done
 
       - name: 提交 lib 变化
+        id: commit
         run: |
           set -euo pipefail
           git config user.name 'github-actions[bot]'
@@ -220,6 +225,37 @@ jobs:
           git commit -m 'chore: 更新 lib 动态库'
           git pull --rebase origin "$BRANCH"
           git push origin "HEAD:refs/heads/$BRANCH"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # GITHUB_TOKEN 推送到 PR 分支后，GitHub 为其 pull_request 运行设置 action_required。
+      - name: 批准 lib 提交触发的 PR 运行
+        if: steps.commit.outputs.sha != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -euo pipefail
+          prs="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --state open --json number --jq length)"
+          if [ "$prs" = 0 ]; then
+            echo "$BRANCH 没有 open PR，跳过"
+            exit 0
+          fi
+          for attempt in $(seq 1 12); do
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=pull_request" \
+              --jq '.workflow_runs[] | select(.conclusion == "action_required") | .id')" || runs=''
+            if [ -n "$runs" ]; then
+              for id in $runs; do
+                if gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$id/approve"; then
+                  echo "已批准运行 $id"
+                else
+                  echo "::warning::无法批准运行 $id，需在 PR 页面选择 Approve workflows to run"
+                fi
+              done
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::warning::未找到 $SHA 等待批准的 pull_request 运行"
 
   linux-x64-gcc:
     name: Linux x64 (GCC)

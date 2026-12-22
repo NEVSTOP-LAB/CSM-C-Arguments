@@ -134,15 +134,18 @@ CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设�
 | --- | --- | --- | --- |
 | `build-test` / `linux-x64` | `ubuntu-24.04` | Zig 自带 clang 以 `x86_64-linux-gnu.2.17` 为目标（`scripts/zig-cc.sh`），Unix Makefiles，`Release`，构建目录 `build/linux-x64` | 全部 CTest；检查共享库的 glibc 符号上限和运行时依赖；上传 `lib/` 中的 `libcsm_arguments.x64.so`、`libcsm_massdata.x64.so.1` 为 `csm-arguments-linux-x64` |
 | `build-test` / `linux-arm64` | `ubuntu-24.04-arm` | `quay.io/pypa/manylinux2014_aarch64` 容器内 Unix Makefiles，`Release`，构建目录 `build/linux-arm64` | 全部 CTest；检查两个共享库的 glibc 符号上限与 `NEEDED` 白名单；上传 `lib/` 中的 `libcsm_arguments.arm64.so`、`libcsm_massdata.arm64.so.1` 为 `csm-arguments-linux-arm64` |
-| `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/` 中的 `libcsm_arguments.x64.dll`、`libcsm_arguments.x64.dll.a`、`csm_massdata.x64.dll` 为 `csm-arguments-windows-x64` |
-| `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/` 中的 `libcsm_arguments.x86.dll`、`libcsm_arguments.x86.dll.a`、`csm_massdata.x86.dll` 为 `csm-arguments-windows-x86` |
-| `commit-lib` | `ubuntu-24.04` | 无构建；任意分支 push 或手动触发且 `build-test` 通过后运行，PR 运行跳过 | 下载四个 `csm-arguments-*` artifact，有同名文件时失败，否则把全部文件以 `chore: 更新 lib 动态库` 提交到触发分支的 `lib/` |
+| `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建时 `SOURCE_DATE_EPOCH=0`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/` 中的 `libcsm_arguments.x64.dll`、`libcsm_arguments.x64.dll.a`、`csm_massdata.x64.dll` 为 `csm-arguments-windows-x64` |
+| `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建时 `SOURCE_DATE_EPOCH=0`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/` 中的 `libcsm_arguments.x86.dll`、`libcsm_arguments.x86.dll.a`、`csm_massdata.x86.dll` 为 `csm-arguments-windows-x86` |
+| `commit-lib` | `ubuntu-24.04` | 无构建；任意分支 push 或手动触发且 `build-test` 通过后运行，PR 运行跳过 | 下载四个 `csm-arguments-*` artifact，有同名文件时失败，否则把全部文件以 `chore: 更新 lib 动态库` 提交到触发分支的 `lib/`；触发分支有 open PR 时批准该提交的 `action_required` pull_request 运行，批准失败输出 warning |
 | `linux-x64-gcc` | `ubuntu-24.04` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
 | `linux-x64-asan-ubsan` | `ubuntu-24.04` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
 
 > [!NOTE]
-> `commit-lib` 以 `github-actions[bot]` 推送，该提交不再触发 CI。`lib/` 有变化时远端分支多出
-> 一个 `chore: 更新 lib 动态库` 提交，本地继续推送前先 `git pull --rebase`。
+> - `commit-lib` 以 `github-actions[bot]` 推送，该提交不触发 push 运行；在有 open PR 的分支上，
+>   GitHub 为它创建的 pull_request 运行处于 `action_required`，由 `commit-lib` 批准，或由有写权限的
+>   用户在 PR 页面选择 **Approve workflows to run**。
+> - `lib/` 有变化时远端分支多出一个 `chore: 更新 lib 动态库` 提交，本地继续推送前先 `git pull --rebase`。
+> - `SOURCE_DATE_EPOCH=0` 使 MinGW 导入库 `.dll.a` 的成员时间戳固定，源码不变时 `lib/` 不产生新提交。
 
 Windows 工具链由 `.github/actions/setup-windows-w64devkit` 准备：把 w64devkit 自解压包
 缓存到 `$env:RUNNER_TOOL_CACHE\w64devkit-csm-arguments`，缺失时依次尝试 GitHub 直连与
