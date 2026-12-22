@@ -57,11 +57,13 @@ C 实现是核心实现，其他语言的模块通过封装其动态库复用同
 | `csm_arg_blob_size` 等于 blob 长度；`csm_arg_decode_blob` 解出值、类型与属性后经 `csm_arg_build_blob` 编码回原 blob；`csm_arg_build_td` / `csm_arg_parse_td` 往返类型不变 | 33 个受支持样本：标量 #1–#11、数组 #14 / #18、簇 #20 / #22 / #29、空 variant #23、嵌套 variant #24、带属性 #25、Pict #27 / #28 / #37–#48 | 33/33 字节一致 |
 | 解码结果等于独立构造的期望值与类型，期望值与类型经 `csm_arg_build_blob` 编码等于实测 blob，`csm_arg_build_td` 等于 §6 表的根 TD | #1–#11、#14、#18、#20、#22–#25、#27–#29 | 全部一致 |
 | §3.4 与 §6 表的独立 TD 经 `csm_arg_parse_td` 解出期望类型，期望类型经 `csm_arg_build_td` 编码回原 TD | Path `kpa`、枚举 U16 `kemu`、Array(U8/Boolean/String)、Cluster `kcl1` / `kclu8` / `kclbg` | 全部一致 |
+| §6 表 #28 根 TD（21 字节）：`csm_arg_parse_td` 只消费 `total_size` 的 20 字节；blob 中该记录为 20 字节，其后是 `n_roots` `00 01` 与根索引 `00 00` | #28 | 末尾 `00` 不属于 TD |
+| §6 表 #29 根 TD：等于 blob 中第 4 条记录（偏移 29，字段索引 0 / 1 / 2）与 `csm_arg_build_record` 的输出；`csm_arg_parse_td` 返回 `FORMAT`；独立形式由 `csm_arg_build_td` 给出 | #29 | 表中是记录形式 |
 | 不支持的类型返回 `FORMAT` | 带物理单位的 DBL #26（`0x1A`）；Image data 簇 #30–#34、#36（typedef 记录 `0xF1`） | 全部返回 `FORMAT` |
 
 > [!NOTE]
 > - Pict（`0x33`）的数据区按 `i32` 长度 + 不透明绘图指令字节处理，值为字符串；C 侧不解释绘图指令。
-> - §6 表中 #28 的根 TD 末尾多列了一个 `00`，与其 `total_size`（`0x14`）及 blob 本体不符，测试以 blob 为准；#29 表中列出的是记录表形式，测试使用独立形式。
+> - §6 表中 #28、#29 的根 TD 与 blob 不一致（见上表），两向校验使用 blob 中的记录与独立形式 TD。
 > - §6.2 的小端数据不在 C 侧支持范围内。
 
 ### 2. variant 数据被 LabVIEW 接受

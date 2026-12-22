@@ -7,6 +7,8 @@
  *   both directions: decode(blob) == expected, build_blob(expected) == blob.
  * - Standalone TDs from the POC sample table parse to the expected type and
  *   build_td(expected) reproduces them.
+ * - The table TDs of #28 (trailing 00 beyond total_size) and #29 (root record
+ *   form) are checked against the records in the measured blobs.
  * - PQ (0x1A) and Image typedef (0xF1) samples are rejected with FORMAT.
  */
 
@@ -394,6 +396,88 @@ static void test_poc_standalone_tds(void)
                       "kclbg"));
 }
 
+/* ---- POC §6 table TD column vs. the measured blobs ---- */
+
+/* #28: the table lists 21 bytes; total_size 0x14 covers 20 bytes and the blob
+ * holds the same 20-byte record followed by n_roots = 1, root index 0. */
+static void test_poc_table_td_28(void)
+{
+    static const char table_td[] = "00144033FFFFFFFF0B6E65772070696374757265 00";
+    static const char td_hex[] = "00144033FFFFFFFF0B6E65772070696374757265";
+    uint8_t blob[POC_MAX_BYTES];
+    uint8_t td[POC_MAX_BYTES];
+    size_t blob_size = poc_blob(28, blob);
+    size_t td_size = poc_hex(table_td, td);
+    csm_arg_type_t *expected = lv_named(csm_arg_type_picture(), "new picture");
+    csm_arg_type_t *parsed = NULL;
+    csm_arg_bytes_t built = {0};
+    size_t next = 0u;
+
+    TEST_U64_EQ(td_size, 21u);
+    TEST_OK(csm_arg_parse_td(td, td_size, 0u, &parsed, &next));
+    TEST_U64_EQ(next, 20u);
+    TEST_CHECK(csm_arg_type_equal(parsed, expected));
+    TEST_OK(csm_arg_build_td(expected, &built));
+    TEST_BYTES_HEX_EQ(built.data, built.len, td_hex);
+
+    /* blob: header(8) | record(20) | n_roots 00 01 | root 00 00 | data */
+    TEST_CHECK(blob_size >= 32u);
+    if (blob_size >= 32u) {
+        TEST_BYTES_HEX_EQ(blob + 8, 20u, td_hex);
+        TEST_BYTES_HEX_EQ(blob + 28, 4u, "00010000");
+    }
+
+    csm_arg_bytes_free(&built);
+    csm_arg_type_release(parsed);
+    csm_arg_type_release(expected);
+}
+
+/* #29: the table lists the root record of the blob (fields as record indices
+ * 0, 1, 2), not the standalone TD (fields inline). */
+static void test_poc_table_td_29(void)
+{
+    static const char table_td[] = "000E40500003000000010002 0176";
+    static const char standalone_td[] =
+        "001A405000030006400301610006400301620006400301630176";
+    static const uint16_t children[3] = {0u, 1u, 2u};
+    uint8_t blob[POC_MAX_BYTES];
+    uint8_t td[POC_MAX_BYTES];
+    size_t blob_size = poc_blob(29, blob);
+    size_t td_size = poc_hex(table_td, td);
+    csm_arg_type_t *expected = lv_named(cluster_type3("a", "b", "c", CSM_ARG_TYPE_I32), "v");
+    csm_arg_type_t *root = NULL;
+    csm_arg_type_t *parsed = NULL;
+    csm_arg_bytes_t record = {0};
+    csm_arg_bytes_t built = {0};
+    size_t next = 0u;
+
+    /* blob: header(8) | 3 field records of 7 bytes | root record(14) at 29 |
+     * n_roots 00 01 | root 00 03 | data */
+    TEST_OK(csm_arg_parse_record_table(blob, blob_size, 8u, 4u, &root, &next));
+    TEST_U64_EQ(next, 43u);
+    TEST_CHECK(csm_arg_type_equal(root, expected));
+    TEST_CHECK(blob_size >= 47u);
+    if (blob_size >= 47u) {
+        TEST_BYTES_HEX_EQ(blob + 29, 14u, table_td);
+        TEST_BYTES_HEX_EQ(blob + 43, 4u, "00010003");
+    }
+
+    TEST_OK(csm_arg_build_record(expected, children, 3u, &record));
+    TEST_BYTES_HEX_EQ(record.data, record.len, table_td);
+
+    TEST_OK(csm_arg_build_td(expected, &built));
+    TEST_BYTES_HEX_EQ(built.data, built.len, standalone_td);
+    TEST_CHECK(!poc_bytes_eq(&built, td, td_size));
+
+    TEST_FORMAT_ERROR(csm_arg_parse_td(td, td_size, 0u, &parsed, &next));
+    TEST_CHECK(parsed == NULL);
+
+    csm_arg_bytes_free(&built);
+    csm_arg_bytes_free(&record);
+    csm_arg_type_release(root);
+    csm_arg_type_release(expected);
+}
+
 /* ---- Unsupported samples ---- */
 
 static void test_poc_unsupported_rejected(void)
@@ -436,6 +520,8 @@ int main(void)
     test_poc_attribute_decoded();
     test_poc_pictures_two_way();
     test_poc_standalone_tds();
+    test_poc_table_td_28();
+    test_poc_table_td_29();
     test_poc_unsupported_rejected();
     return TEST_SUMMARY();
 }
