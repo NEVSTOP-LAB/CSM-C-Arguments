@@ -862,9 +862,10 @@ static csm_arg_status_t api_floating_format_scientific(double number, csm_arg_st
     }
 }
 
-/* Encode a floating-point value in engineering notation with a 6-decimal
+/* Encode a floating-point value in engineering notation with a `digits`-decimal
  * mantissa and an SI suffix. */
-static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
+static csm_arg_status_t api_floating_encode_digits(double number, int digits,
+                                                   csm_arg_str_t *out)
 {
     int exponent;
     int index;
@@ -888,7 +889,7 @@ static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
         return api_floating_format_scientific(number, out);
     }
     mantissa = number / pow(10.0, (double)exponent);
-    written = snprintf(buffer, sizeof(buffer), "%.6f", mantissa);
+    written = snprintf(buffer, sizeof(buffer), "%.*f", digits, mantissa);
     if (written < 0) {
         return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "浮点格式化失败");
     }
@@ -902,6 +903,11 @@ static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
         }
     }
     return api_str_out_cstr(out, buffer);
+}
+
+static csm_arg_status_t api_floating_encode(double number, csm_arg_str_t *out)
+{
+    return api_floating_encode_digits(number, CSM_ARG_FLOAT_PRECISION_DEFAULT, out);
 }
 
 /* Convert the prototype to a double for empty text. */
@@ -2223,7 +2229,7 @@ csm_arg_status_t api_string__timestamp_encode_format(const csm_arg_value_t *data
     if (status != CSM_ARG_OK) {
         return status;
     }
-    if (format_string.data == NULL) {
+    if (format_string.data == NULL || format_string.len == 0u) {
         return api_timestamp_encode_default(&stamp, out);
     }
     return api_timestamp_encode_local(&stamp, format_string, out);
@@ -3999,6 +4005,55 @@ csm_arg_status_t csm_arg_convert_api_string_arguments_to_data(
         }
     }
     return status;
+}
+
+csm_arg_status_t csm_arg_convert_timestamp_to_api_string_arguments(
+    const csm_arg_value_t *data, csm_arg_str_view_t format_string,
+    csm_arg_str_t *argument_string)
+{
+    csm_arg_status_t status;
+
+    if (argument_string == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "字符串输出为空指针");
+    }
+    argument_string->data = NULL;
+    argument_string->len = 0;
+    if (format_string.data == NULL && format_string.len != 0u) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "格式串视图无效");
+    }
+    if (api_string__value_is_none(data)) {
+        return csm_arg__fail(CSM_ARG_ERROR_FORMAT, "需要时间戳，得到 None");
+    }
+    status = api_string__timestamp_encode_format(data, format_string, argument_string);
+    if (status != CSM_ARG_OK) {
+        csm_arg_str_free(argument_string);
+        argument_string->data = NULL;
+        argument_string->len = 0;
+    }
+    return status;
+}
+
+csm_arg_status_t csm_arg_convert_float_to_api_string_arguments(const csm_arg_value_t *data,
+                                                               int precision,
+                                                               csm_arg_str_t *argument_string)
+{
+    double value = 0.0;
+    csm_arg_status_t status;
+
+    if (argument_string == NULL) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "字符串输出为空指针");
+    }
+    argument_string->data = NULL;
+    argument_string->len = 0;
+    if (precision < 0 || precision > CSM_ARG_FLOAT_PRECISION_MAX) {
+        return csm_arg__fail(CSM_ARG_ERROR_INVALID_ARGUMENT, "浮点精度 %d 不在 [0, %d] 内",
+                             precision, CSM_ARG_FLOAT_PRECISION_MAX);
+    }
+    status = csm_arg__value_to_double(data, 0, &value);
+    if (status != CSM_ARG_OK) {
+        return status;
+    }
+    return api_floating_encode_digits(value, precision, argument_string);
 }
 
 #ifdef __cplusplus
