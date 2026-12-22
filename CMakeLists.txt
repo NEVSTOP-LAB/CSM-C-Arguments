@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(csm_arguments VERSION 0.3.0 LANGUAGES C)
+project(csm_arguments VERSION 0.2.2 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
