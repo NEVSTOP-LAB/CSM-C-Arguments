@@ -6,7 +6,7 @@
 - 支持 C11 的编译器：Windows 上使用 MSVC 或 MinGW-w64（MSYS2），Linux 上使用 GCC
   或 Clang。
 - 构建测试不需要第三方 C 库；线程库与数学库由系统提供。
-- 仅当需要更新 vendored MassData 核心（`tools/update_massdata_core.py`）时，需要 Python 3
+- 仅当需要更新 MassData 二进制（`tools/update_massdata_binaries.py`）时，需要 Python 3
   （仅使用标准库）。
 
 ## 构建与测试
@@ -53,12 +53,12 @@ ctest --test-dir build -C Release -L robustness --output-on-failure
 各语言封装模块（LabVIEW、Python、C# 等）会直接加载共享库，交付前按目标基线构建并检查：
 
 ```bash
-# Linux x64：glibc 2.17 符号基线 + 仅系统库依赖（Zig 构建方式见 docs/development.md）
-bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
-bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+# Linux x64：检查两个共享库的 glibc 和运行时依赖
+bash scripts/check_linux_glibc.sh 2.17 lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
+bash scripts/check_linux_runtime_deps.sh lib/libcsm_arguments.*.so* lib/libcsm_massdata.*.so.1
 
-# Windows：仅系统 DLL 导入 + PE 子系统/OS 6.00
-./scripts/check_windows_runtime_deps.ps1 -Path build/windows-x64/bin/*.dll
+# Windows：检查两个 DLL 的导入表和 PE 子系统/OS 6.00
+./scripts/check_windows_runtime_deps.ps1 -Path lib/*.dll
 ```
 
 ## 代码与文档约定
@@ -135,17 +135,16 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
 
 详细说明见 [`docs/development.md`](docs/development.md) 的“LabVIEW 实测样本”。
 
-## 更新 vendored csm_massdata 核心
+## 更新 MassData 二进制
 
 共享核心来自 `NEVSTOP-LAB/CSM-MassData-Parameter-Support`，使用脚本更新，不手工粘贴：
 
 ```bash
-python tools/update_massdata_core.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
+python tools/update_massdata_binaries.py --repo NEVSTOP-LAB/CSM-MassData-Parameter-Support --ref Dev_2026Q4
 ```
 
-脚本从 `codeload.github.com` 下载 `<ref>` 的源码包，复制 `core/src/csm_massdata.c`、
-`core/include/csm_massdata.h` 与 `LICENSE` 到 `src/third_party/csm_massdata/`，并重写该目录
-`README.md` 记录来源、分支与解析到的 commit。更新后：
+脚本从 `codeload.github.com` 下载 `<ref>` 对应提交的归档，校验并导入头文件、各平台库和
+许可。定时工作流会检查上游、运行测试并创建或更新 PR。更新后：
 
 1. 核对 `csm_massdata.h` 的 `CSM_MASSDATA_ABI_VERSION` 仍为 2，并检查核心状态码/参数上限
    是否有变化。

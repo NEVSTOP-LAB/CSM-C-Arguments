@@ -156,7 +156,7 @@ csm_arg_status_t csm_arg_convert_argument_to_massdata(csm_arg_str_view_t argumen
     }
     c_argument[effective_len] = '\0';
 
-    core_status = CSM_MassDataResolveArgument(c_argument, &required);
+    core_status = CSM_MassDataResolveArgument(c_argument, &required, NULL);
     if (core_status != CSM_MASSDATA_OK) {
         free(c_argument);
         return massdata_status_fail(core_status);

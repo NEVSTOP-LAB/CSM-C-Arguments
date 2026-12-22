@@ -11,19 +11,20 @@
 | `src/protocol.c` | 参数类型标记提取与拆分 |
 | `src/safe_str.c`、`src/error_str.c` | SAFESTR 与 ERRSTR 编解码 |
 | `src/hex_str.c` | HEXSTR 编解码 |
-| `src/mass_data.c` | MassData 引用参数、缓存配置与状态（封装 vendored 核心） |
+| `src/mass_data.c` | MassData 引用参数、缓存配置与状态（封装 MassData 共享库） |
 | `src/variant_td.c`、`src/variant_data.c`、`src/variant_blob.c` | variant 的 TD、数据区、完整 blob 编解码与路径转换 |
 | `src/api_string.c`、`src/api_string_compound.c`、`src/api_string_internal.h` | CSM API String 分派与各类型文本编解码 |
-| `src/third_party/csm_massdata/` | vendored 的 MassData 共享核心（`csm_massdata.c` / `.h`、`LICENSE`、来源 `README.md`） |
+| `src/third_party/csm_massdata/` | MassData 头文件、Windows x86/x64 与 Linux x64/arm64 预编译库及许可 |
+| `lib/` | 四平台可分发动态库，由 main 分支 CI 提交 |
 | `tests/CMakeLists.txt` | 测试目标定义与 CTest 注册 |
 | `tests/test_*.c` | 9 个 C 测试可执行程序 |
 | `tests/test_util.h` | 测试断言宏与十六进制/字符串比较辅助 |
 | `tests/labview_case_builders.h` | 按样本键构造公共类型与值的共享构造器 |
 | `tests/samples/` | LabVIEW 实测样本 C 头文件（仓库自有、手工维护的基线） |
-| `tools/update_massdata_core.py` | 更新 vendored `csm_massdata` 核心 |
+| `tools/update_massdata_binaries.py` | 从上游同一提交更新 MassData 头文件、库文件及许可 |
 | `scripts/` | `zig-cc.sh`（glibc 2.17 目标编译包装）、`check_linux_glibc.sh`、`check_linux_runtime_deps.sh`、`check_windows_runtime_deps.ps1` |
 | `docs/` | 编码格式、variant 格式、C 接口、多语言封装、开发与 LabVIEW 验证文档 |
-| `.github/workflows/` | 自托管 runner 上的 CI 工作流 |
+| `.github/workflows/` | `ci.yml`（构建、测试与提交 `lib/`）与 `update-massdata-binaries.yml`（MassData 自动更新） |
 | `CMakeLists.txt` | 顶层构建定义（CMake 3.16+、C11） |
 | `README.md`、`CONTRIBUTING.md`、`LICENSE` | 项目说明、贡献指南与 MIT 许可 |
 
@@ -43,18 +44,24 @@
 - 非 MSVC：库目标附加 `-Wall -Wextra -Wpedantic`，测试目标附加 `-Wall -Wextra`。
 - Linux/Unix 非 Windows 平台链接 `m` 并添加 `-Wl,-z,nodelete`，库使用隐藏默认可见性
   （`C_VISIBILITY_PRESET hidden`），通过 `CSM_ARGUMENTS_API` 导出公共符号；MinGW 添加
-  `-static-libgcc`，并把 PE 子系统与 OS 版本设为 6.00（Windows Vista 基线）、Windows
-  目标的 `_WIN32_WINNT`/`WINVER` 设为 `0x0600`。
+  `-static-libgcc`，并把 PE 子系统与 OS 版本设为 6.00（Windows Vista 基线）。
 - 动态库输出名为 `csm_arguments.<架构标签>`，架构标签按目标位宽与处理器确定：32 位为
   `x86`，64 位 ARM 为 `arm64`，其余 64 位为 `x64`。Windows 生成 `csm_arguments.x64.dll`
   等，Linux 生成 `libcsm_arguments.x64.so` 等。
 - 目标输出目录：运行时/库文件写入构建目录的 `bin/`，静态归档/导入库写入 `lib/`。单配置
   生成器（Unix Makefiles、Ninja）直接写入 `build/bin` 与 `build/lib`；多配置生成器（MSVC
   Visual Studio）写入 `build/bin/<Config>` 与 `build/lib/<Config>`。
+- 每次构建 `csm_arguments` 时，将共享库、平台链接库文件和匹配的 MassData 运行库复制到
+  仓库根目录 `lib/`，作为可分发产物；`lib/` 中跟踪 main 分支 CI 提交的四平台产物，
+  本地构建会覆盖同名文件。
+- 按目标系统和架构动态链接 `src/third_party/csm_massdata/` 的预编译库，复制运行时库到
+  `bin/`。可通过 `CSM_ARGUMENTS_MASSDATA_DIR` 指定相同目录结构的其他库文件。
+- Linux 运行时通过 `$ORIGIN` 查找与 `csm_arguments` 同目录的 MassData 库；Windows
+  运行时将 MassData DLL 与 `csm_arguments` DLL 一同部署。
 - 测试由 CTest 的 `BUILD_TESTING` 选项控制（`include(CTest)` 默认开启）；设置
   `-DBUILD_TESTING=OFF` 可只构建库。
-- `include(GNUInstallDirs)` 安装规则：库目标安装到 `bin`/`lib`，公共头安装到
-  `include/`。
+- `include(GNUInstallDirs)` 安装规则：库目标与 MassData 运行时安装到 `bin`/`lib`，
+  公共头安装到 `include/`。
 
 常用命令：
 
@@ -89,8 +96,8 @@ cmake --install build --prefix build/install
 
 ## 测试
 
-`tests/CMakeLists.txt` 为下列目标各自创建可执行文件、链接 `csm_arguments`，包含
-`tests/`、`src/` 与 `src/third_party/csm_massdata/`，并注册为 CTest 用例：
+`tests/CMakeLists.txt` 为下列目标各自创建可执行文件、链接 `csm_arguments`，Linux 测试
+额外链接 `csm_massdata`；测试包含 `tests/` 与 `src/`，并注册为 CTest 用例：
 
 | 测试目标 | 覆盖内容 | CTest 标签 |
 | --- | --- | --- |
@@ -118,48 +125,41 @@ ctest --test-dir build -C Release -R test_variant --output-on-failure
 
 ## 测试矩阵与 CI
 
-CI 定义在 `.github/workflows/ci.yml`，在组织自托管 runner 上运行，设置
+CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设置
 `CTEST_OUTPUT_ON_FAILURE=1`、按分支并发取消；任意分支 push、PR 与手动 `workflow_dispatch`
-都会触发。共 5 个 job：
+都会触发，仅改动 `lib/` 的 push 除外。job：
 
-| Job | runner 标签 | 构建配置 | 测试、检查与产物 |
+| Job | runner | 构建配置 | 测试、检查与产物 |
 | --- | --- | --- | --- |
-| `linux-x64` | `[self-hosted, linux, x64]` | Zig 自带 clang 以 `x86_64-linux-gnu.2.17` 为目标（`scripts/zig-cc.sh`），Unix Makefiles，`Release`，构建目录 `build/linux-x64` | 全部 CTest；`scripts/check_linux_glibc.sh 2.17` 检查 `GLIBC_*` 符号上限；`scripts/check_linux_runtime_deps.sh` 限制 `NEEDED` 为系统库；上传 `build/linux-x64/bin/libcsm_arguments.*.so*` 为 `csm-arguments-linux-x64` |
-| `linux-x64-gcc` | `[self-hosted, linux, x64]` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
-| `linux-x64-asan-ubsan` | `[self-hosted, linux, x64]` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
-| `windows-x64` | `[self-hosted, Windows, X64]` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | PowerShell 下 `ctest --test-dir build/windows-x64 --output-on-failure`；`scripts/check_windows_runtime_deps.ps1` 检查导入表仅系统 DLL 且 PE 子系统/OS 版本 ≥ 6.0；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x64` |
-| `windows-x86` | `[self-hosted, Windows, X64]` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | PowerShell 下 `ctest --test-dir build/windows-x86 --output-on-failure`；同样的运行时依赖与 PE 检查；上传 `bin/*.dll` 与 `lib/*.dll.a` 为 `csm-arguments-windows-x86` |
+| `build-test` / `linux-x64` | `ubuntu-24.04` | Zig 自带 clang 以 `x86_64-linux-gnu.2.17` 为目标（`scripts/zig-cc.sh`），Unix Makefiles，`Release`，构建目录 `build/linux-x64` | 全部 CTest；检查共享库的 glibc 符号上限和运行时依赖；上传 `lib/*` 为 `csm-arguments-linux-x64` |
+| `build-test` / `linux-arm64` | `ubuntu-24.04-arm` | `quay.io/pypa/manylinux2014_aarch64` 容器内 Unix Makefiles，`Release`，构建目录 `build/linux-arm64` | 全部 CTest；检查两个共享库的 glibc 符号上限与 `NEEDED` 白名单；上传 `lib/*` 为 `csm-arguments-linux-arm64` |
+| `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/*` 为 `csm-arguments-windows-x64` |
+| `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/*` 为 `csm-arguments-windows-x86` |
+| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 上 push 或手动触发且 `build-test` 通过后运行 | 下载四个 `csm-arguments-*` artifact，把 `.so`、`.so.1`、`.dll`、`.dll.a` 提交到 `main` 的 `lib/` |
+| `linux-x64-gcc` | `ubuntu-24.04` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
+| `linux-x64-asan-ubsan` | `ubuntu-24.04` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
 
-工具链准备由两个 composite action 完成：
-
-- `.github/actions/setup-linux-cmake`：runner 上没有 `cmake` 且 `$HOME/.local/bin/cmake`
-  不存在时，通过清华 PyPI 镜像用 `python3 -m pip install --user --disable-pip-version-check`
-  依次安装 `pip==21.3.1` 与 `cmake==3.25.2`（适配 runner 的旧 Python 与 manylinux
-  wheel），随后把 `$HOME/.local/bin` 追加到 `GITHUB_PATH`。输入 `install-zig: 'true'` 时
-  额外安装 `ziglang==0.13.0`（同一镜像），把其可执行文件路径写入 `ZIG_BIN` 并设置可执行位。
-- `.github/actions/setup-windows-w64devkit`：把 `w64devkit` 自解压包缓存到
-  `$env:RUNNER_TOOL_CACHE\w64devkit-csm-arguments`，缺失时依次尝试 GitHub 直连与
-  `gh-proxy.com` 镜像下载，校验固定 SHA256 后以 `-y -o<目录>` 解压；把
-  `CSM_W64DEVKIT` 写入 `GITHUB_ENV` 供构建步骤把 `\bin` 拼到 `PATH` 首位。runner 的
-  默认 `shell` 没有 Git Bash，Windows 构建步骤使用 `shell: powershell`。
+Windows 工具链由 `.github/actions/setup-windows-w64devkit` 准备：把 w64devkit 自解压包
+缓存到 `$env:RUNNER_TOOL_CACHE\w64devkit-csm-arguments`，缺失时依次尝试 GitHub 直连与
+`gh-proxy.com` 镜像下载，校验固定 SHA256 后以 `-y -o<目录>` 解压；把 `CSM_W64DEVKIT`
+写入 `GITHUB_ENV` 供构建步骤把 `\bin` 拼到 `PATH` 首位。
 
 > [!NOTE]
 > 修改测试矩阵或工具链时以 `.github/workflows/ci.yml` 与 `.github/actions/` 为准，并同步
 > 更新本节。Linux x64 覆盖 Zig glibc 2.17 基线、GCC Release 与 ASan+UBSan 三种构建，
-> Windows 覆盖 x64 与 x86 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。Linux runner
-> 未安装 `libtsan` 且无 sudo 安装权限，故 CI 不含 ThreadSanitizer job；并发用例在
+> Windows 覆盖 x64 与 x86 两种 MinGW 构建（交叉编译器来自同一 w64devkit）。并发用例在
 > ASan+UBSan 与 Windows 构建中照常运行。
 
 ## 产物基线与兼容构建
 
 目标基线：
 
-- **Linux x64**：`libcsm_arguments.x64.so` 只要求 glibc 2.17 及以下符号版本，`NEEDED`
-  仅 `libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`
+- **Linux x64**：两个共享库只要求 glibc 2.17 及以下符号版本，`NEEDED`
+  仅随包的 `libcsm_massdata.x64.so.1`、`libc.so.6`、`libm.so.6`、`libpthread.so.0` 与 glibc 动态加载器 `ld-linux-x86-64.so.2`
   （均为系统库；Zig 产物会显式声明加载器，加载器也提供 `__tls_get_addr`），覆盖 RHEL 7+、
   Debian 8+、Ubuntu 13.10+（含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3）。
 - **Windows x64/x86**：`libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll` 的 PE 子系统
-  与 OS 版本为 6.00（Windows Vista+），导入表仅 `KERNEL32.dll`、`msvcrt.dll`（系统自带），
+  与 OS 版本为 6.00（Windows Vista+），导入表仅相应 MassData DLL、`KERNEL32.dll`、`msvcrt.dll`，
   静态链接 libgcc，不依赖 VC++ 可再发行组件、`libgcc` 或 `libwinpthread`。
 
 Linux 兼容产物本地复现：
@@ -172,8 +172,8 @@ cmake -S . -B build/linux-x64 -G "Unix Makefiles" -DCMAKE_BUILD_TYPE=Release -DB
   -DCMAKE_C_COMPILER="$PWD/scripts/zig-cc.sh"
 cmake --build build/linux-x64 --parallel
 ctest --test-dir build/linux-x64 --output-on-failure
-bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so
-bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so
+bash scripts/check_linux_glibc.sh 2.17 build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
+bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x64.so build/linux-x64/bin/libcsm_massdata.x64.so.1
 ```
 
 - `scripts/zig-cc.sh` 优先使用 `ZIG_BIN`，否则依次找 PATH 中的 `zig` 与 `ziglang` Python
@@ -182,14 +182,13 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
   高于基线的符号；`scripts/check_linux_runtime_deps.sh` 检查 `readelf -d` 的 `NEEDED`
   白名单。
 - `scripts/check_windows_runtime_deps.ps1` 解析 PE 导入表、子系统与 OS 版本，默认允许
-  `kernel32.dll`、`msvcrt.dll` 且要求版本不低于 6.0；Windows 下复现后可直接运行。
+  `kernel32.dll`、`msvcrt.dll` 和 MassData DLL，要求版本不低于 6.0。
 
 > [!NOTE]
-> 自托管 Linux runner 只有 `unshare`/`bwrap`，没有 docker/podman 等容器工具且无 sudo，
-> 无法运行 manylinux2014 容器；因此 Linux 兼容产物改为用 Zig 自带 clang 指定 glibc 2.17
-> 目标来构建，并以符号版本检查保证与 manylinux2014（glibc 2.17）等效的基线。Windows
-> 产物由 MinGW 构建，`msvcrt.dll` 是 Windows 自带系统库；若需要只导入 `KERNEL32.dll`，
-> 可用 MSVC 静态 CRT（`/MT`）本地构建，同样通过运行时依赖检查。
+> Linux x64 兼容产物用 Zig 自带 clang 指定 glibc 2.17 目标构建，Linux arm64 在
+> manylinux2014 容器内构建，二者都以符号版本检查保证与 manylinux2014（glibc 2.17）等效的
+> 基线。Windows 产物由 MinGW 构建，`msvcrt.dll` 是 Windows 自带系统库；若需要只导入
+> `KERNEL32.dll`，可用 MSVC 静态 CRT（`/MT`）本地构建，同样通过运行时依赖检查。
 
 ## LabVIEW 实测样本
 
@@ -225,31 +224,26 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
    [`labview-verification.md`](labview-verification.md) 的差异清单中补充说明。
 5. 运行 `ctest -L interop`（以及全部测试）确认通过。
 
-## 更新 vendored csm_massdata 核心
+## 更新 MassData 二进制
 
-`src/third_party/csm_massdata/` 保存共享核心的源码与来源记录：
-
-- `csm_massdata.c`、`csm_massdata.h`：来自 `NEVSTOP-LAB/CSM-MassData-Parameter-Support`
-  的 `core/src/csm_massdata.c` 与 `core/include/csm_massdata.h`。
-- `LICENSE`：上游 MIT 许可。
-- `README.md`：记录来源仓库、分支与 commit。
-
-更新命令：
+`src/third_party/csm_massdata/` 包含来自
+`NEVSTOP-LAB/CSM-MassData-Parameter-Support` 的头文件、四个平台的运行时库、Windows
+导入库与 MIT 许可。更新命令：
 
 ```bash
-python tools/update_massdata_core.py [--repo NEVSTOP-LAB/CSM-MassData-Parameter-Support] [--ref Dev_2026Q4]
+python tools/update_massdata_binaries.py --ref Dev_2026Q4
 ```
 
 脚本行为：
 
-1. 通过 `https://codeload.github.com/<repo>/tar.gz/<ref>` 下载源码包。
-2. 从压缩包中取出 `core/src/csm_massdata.c`、`core/include/csm_massdata.h` 与 `LICENSE`，
-   写入 `src/third_party/csm_massdata/`；缺少任一文件时报错退出，不写半成品。
-3. 通过 GitHub API 解析 `<repo>` 的 `<ref>` 对应 commit（失败时打印警告并记为
-   `unknown`），重写同目录 `README.md` 记录来源、分支与 commit。
+1. 通过 GitHub API 解析上游引用的 commit，再从 `codeload.github.com` 下载该提交。
+2. 校验许可、头文件的 ABI 版本和全部平台的库文件格式，全部有效后统一导入。
+3. 与 `--reference` 指定的 Git 引用比较，默认比较 `HEAD`。
 
-核心由顶层 `CMakeLists.txt` 与公共源一起编译进 `csm_arguments` 动态库，并定义
-`CSM_MASSDATA_BUILD`。更新后需要：
+`.github/workflows/update-massdata-binaries.yml` 每日及手动检查 `Dev_2026Q4`，
+有变化时更新版本号、运行 Linux 测试并直接提交到 `main`，随后触发 `main` 的 CI；
+CI 构建通过后由 `commit-lib` 同步 `lib/`。
+更新后需要：
 
 - 核对 `csm_massdata.h` 中的 `CSM_MASSDATA_ABI_VERSION` 仍为 2（`src/mass_data.c` 与
   文档按 ABI v2 适配）。
