@@ -25,22 +25,37 @@ else()
 endif()
 
 set(CSM_ARGUMENTS_MASSDATA_DIR "${CMAKE_CURRENT_SOURCE_DIR}/src/third_party/csm_massdata"
-  CACHE PATH "MassData core source directory")
-set(CSM_ARGUMENTS_MASSDATA_SOURCE "${CSM_ARGUMENTS_MASSDATA_DIR}/src/csm_massdata.c")
-set(CSM_ARGUMENTS_MASSDATA_HEADER "${CSM_ARGUMENTS_MASSDATA_DIR}/include/csm_massdata.h")
-
-# MassData 核心编进 csm_arguments 且不导出：生成 CSM_MASSDATA_API 为空的私有头文件。
-set(CSM_ARGUMENTS_MASSDATA_PRIVATE_DIR "${CMAKE_CURRENT_BINARY_DIR}/csm_massdata_private")
-file(READ "${CSM_ARGUMENTS_MASSDATA_HEADER}" CSM_ARGUMENTS_MASSDATA_HEADER_TEXT)
-string(REGEX REPLACE "#[ \t]*define[ \t]+CSM_MASSDATA_API[^\r\n]*" "#define CSM_MASSDATA_API"
-  CSM_ARGUMENTS_MASSDATA_PRIVATE_TEXT "${CSM_ARGUMENTS_MASSDATA_HEADER_TEXT}")
-if(CSM_ARGUMENTS_MASSDATA_PRIVATE_TEXT STREQUAL CSM_ARGUMENTS_MASSDATA_HEADER_TEXT)
-  message(FATAL_ERROR "CSM_MASSDATA_API definition not found in ${CSM_ARGUMENTS_MASSDATA_HEADER}")
+  CACHE PATH "MassData binary distribution directory")
+if(WIN32)
+  if(CSM_ARGUMENTS_ARCH_TAG STREQUAL "x86")
+    set(CSM_ARGUMENTS_MASSDATA_PLATFORM win32)
+  elseif(CSM_ARGUMENTS_ARCH_TAG STREQUAL "x64")
+    set(CSM_ARGUMENTS_MASSDATA_PLATFORM win64)
+  else()
+    message(FATAL_ERROR "Unsupported MassData architecture: ${CSM_ARGUMENTS_ARCH_TAG}")
+  endif()
+  set(CSM_ARGUMENTS_MASSDATA_NAME "csm_massdata.${CSM_ARGUMENTS_ARCH_TAG}")
+  set(CSM_ARGUMENTS_MASSDATA_RUNTIME "${CSM_ARGUMENTS_MASSDATA_DIR}/${CSM_ARGUMENTS_MASSDATA_PLATFORM}/${CSM_ARGUMENTS_MASSDATA_NAME}.dll")
+  set(CSM_ARGUMENTS_MASSDATA_LINK "${CSM_ARGUMENTS_MASSDATA_DIR}/${CSM_ARGUMENTS_MASSDATA_PLATFORM}/${CSM_ARGUMENTS_MASSDATA_NAME}.lib")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  if(CSM_ARGUMENTS_ARCH_TAG STREQUAL "arm64")
+    set(CSM_ARGUMENTS_MASSDATA_PLATFORM linux-arm64)
+  elseif(CSM_ARGUMENTS_ARCH_TAG STREQUAL "x64")
+    set(CSM_ARGUMENTS_MASSDATA_PLATFORM linux64)
+  else()
+    message(FATAL_ERROR "Unsupported MassData architecture: ${CSM_ARGUMENTS_ARCH_TAG}")
+  endif()
+  set(CSM_ARGUMENTS_MASSDATA_RUNTIME "${CSM_ARGUMENTS_MASSDATA_DIR}/${CSM_ARGUMENTS_MASSDATA_PLATFORM}/libcsm_massdata.${CSM_ARGUMENTS_ARCH_TAG}.so.1")
+  set(CSM_ARGUMENTS_MASSDATA_LINK "${CSM_ARGUMENTS_MASSDATA_RUNTIME}")
+else()
+  message(FATAL_ERROR "Unsupported MassData platform: ${CMAKE_SYSTEM_NAME}")
 endif()
-file(WRITE "${CSM_ARGUMENTS_MASSDATA_PRIVATE_DIR}/csm_massdata.h.in" "${CSM_ARGUMENTS_MASSDATA_PRIVATE_TEXT}")
-configure_file("${CSM_ARGUMENTS_MASSDATA_PRIVATE_DIR}/csm_massdata.h.in"
-  "${CSM_ARGUMENTS_MASSDATA_PRIVATE_DIR}/include/csm_massdata.h" COPYONLY)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CSM_ARGUMENTS_MASSDATA_HEADER}")
+
+add_library(csm_massdata SHARED IMPORTED)
+set_target_properties(csm_massdata PROPERTIES IMPORTED_LOCATION "${CSM_ARGUMENTS_MASSDATA_RUNTIME}")
+if(WIN32)
+  set_target_properties(csm_massdata PROPERTIES IMPORTED_IMPLIB "${CSM_ARGUMENTS_MASSDATA_LINK}")
+endif()
 
 set(CSM_ARGUMENTS_SOURCES
   src/internal.c
@@ -55,25 +70,33 @@ set(CSM_ARGUMENTS_SOURCES
   src/variant_blob.c
   src/hex_str.c
   src/api_string.c
-  src/api_string_compound.c
-  "${CSM_ARGUMENTS_MASSDATA_SOURCE}")
+  src/api_string_compound.c)
 
 add_library(csm_arguments SHARED ${CSM_ARGUMENTS_SOURCES})
 add_library(csm_arguments::csm_arguments ALIAS csm_arguments)
 target_compile_definitions(csm_arguments PRIVATE CSM_ARGUMENTS_BUILD)
-if(WIN32)
-  target_compile_definitions(csm_arguments PRIVATE _WIN32_WINNT=0x0600 WINVER=0x0600)
-endif()
 target_include_directories(csm_arguments
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     $<INSTALL_INTERFACE:include>
   PRIVATE
-    ${CSM_ARGUMENTS_MASSDATA_PRIVATE_DIR}/include
-    ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(csm_arguments PRIVATE Threads::Threads)
-add_custom_command(TARGET csm_arguments POST_BUILD
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CSM_ARGUMENTS_MASSDATA_DIR}/include)
+target_link_libraries(csm_arguments PRIVATE Threads::Threads csm_massdata)
+set(CSM_ARGUMENTS_RUNTIME_DIR "${CMAKE_BINARY_DIR}/bin")
+if(CMAKE_CONFIGURATION_TYPES)
+  string(APPEND CSM_ARGUMENTS_RUNTIME_DIR "/$<CONFIG>")
+endif()
+add_custom_target(csm_massdata_runtime
+  COMMAND "${CMAKE_COMMAND}" -E make_directory "${CSM_ARGUMENTS_RUNTIME_DIR}"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" "${CSM_ARGUMENTS_RUNTIME_DIR}")
+add_custom_target(csm_massdata_package
   COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/lib"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+    "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" "${CMAKE_CURRENT_SOURCE_DIR}/lib")
+add_dependencies(csm_arguments csm_massdata_runtime csm_massdata_package)
+add_custom_command(TARGET csm_arguments POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
     "$<TARGET_FILE:csm_arguments>" "${CMAKE_CURRENT_SOURCE_DIR}/lib"
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -92,8 +115,6 @@ if(MSVC)
   target_compile_options(csm_arguments PRIVATE /W4)
 else()
   target_compile_options(csm_arguments PRIVATE -Wall -Wextra -Wpedantic)
-  set_source_files_properties("${CSM_ARGUMENTS_MASSDATA_SOURCE}"
-    PROPERTIES COMPILE_OPTIONS "-Wno-pedantic")
 endif()
 set_target_properties(csm_arguments PROPERTIES
   OUTPUT_NAME "csm_arguments.${CSM_ARGUMENTS_ARCH_TAG}"
@@ -102,6 +123,9 @@ set_target_properties(csm_arguments PROPERTIES
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
   ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+if(NOT WIN32)
+  set_target_properties(csm_arguments PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
+endif()
 
 include(GNUInstallDirs)
 install(TARGETS csm_arguments
@@ -109,6 +133,11 @@ install(TARGETS csm_arguments
   LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+if(WIN32)
+  install(FILES "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+else()
+  install(FILES "${CSM_ARGUMENTS_MASSDATA_RUNTIME}" DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
 
 if(BUILD_TESTING)
   add_subdirectory(tests)

@@ -5,7 +5,8 @@ Vista+ (6.0) PE subsystem/OS version.
 
 .DESCRIPTION
 The libraries must not import libgcc/libwinpthread, VCRUNTIME, UCRT or
-api-ms-win-crt DLLs. Allowed imports are the Windows system DLLs.
+api-ms-win-crt DLLs. Allowed imports are the Windows system DLLs and the
+MassData DLL distributed with csm_arguments.
 
 .PARAMETER Path
 One or more DLL files to check.
@@ -19,7 +20,7 @@ Minimum PE subsystem and OS version. Defaults to 6.0 (Windows Vista).
 param(
     [Parameter(Mandatory = $true, Position = 0)]
     [string[]]$Path,
-    [string[]]$AllowedImports = @('kernel32.dll', 'msvcrt.dll'),
+    [string[]]$AllowedImports = @('kernel32.dll', 'msvcrt.dll', 'csm_massdata.x64.dll', 'csm_massdata.x86.dll'),
     [version]$MinSubsystemVersion = [version]'6.0'
 )
 

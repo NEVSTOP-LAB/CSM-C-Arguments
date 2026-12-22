@@ -155,8 +155,8 @@ MassData 参数只保存数据在环形缓冲区中的位置、长度与可选�
   与当前缓存容量。
 
 > [!NOTE]
-> 本库编入 MassData 共享核心源码（ABI v2，见 `src/third_party/csm_massdata/`），与 LabVIEW
-> 等加载 MassData 共享库的进程共享同一份区域。C 侧不提供
+> 本库动态链接随仓分发的 `csm_massdata` 共享库（ABI v2，见
+> `src/third_party/csm_massdata/`），与 LabVIEW 等其他进程共享同一份区域。C 侧不提供
 > 进程内环形缓冲区回退，也不读取环境变量切换后端；共享核心返回失败时
 > 统一映射为 `CSM_ARG_ERROR_FORMAT`，并在 `csm_arg_last_error()` 消息中注明核心状态名与
 > 编号。
