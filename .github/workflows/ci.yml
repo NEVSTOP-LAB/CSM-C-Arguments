@@ -181,44 +181,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: NEVSTOP-LAB/build-nilrt/setup@872648b71d54f5dceaf55ebf6823e8c8ad4286d9 # v2.1.0
+      - uses: NEVSTOP-LAB/build-nilrt/setup@v2
         id: nilrt
 
       - name: 构建并打包 NILRT 动态库
         shell: bash
         env:
           NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
-          MASSDATA_REF: b63e2dbbe502ccedaf09bf2c0be20d44a80f4d07
         run: |
           set -euo pipefail
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends patchelf
 
-          massdata_source="$RUNNER_TEMP/massdata-source"
-          massdata_prefix="$RUNNER_TEMP/massdata-install"
           arguments_prefix="$RUNNER_TEMP/arguments-install"
           package="$RUNNER_TEMP/nilrt-package"
-          mkdir -p "$massdata_source" "$package"
-          curl --fail --silent --show-error --location --retry 3 \
-            "https://codeload.github.com/NEVSTOP-LAB/CSM-MassData-Parameter-Support/tar.gz/$MASSDATA_REF" \
-            | tar -xz --strip-components=1 -C "$massdata_source"
-
-          cmake -S "$massdata_source/core" -B build/nilrt-massdata -G Ninja \
-            -DCMAKE_TOOLCHAIN_FILE="$NILRT_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=OFF -DCSM_BUILD_FEATURE_EXAMPLE=OFF
-          cmake --build build/nilrt-massdata --parallel
-          cmake --install build/nilrt-massdata --prefix "$massdata_prefix"
+          mkdir -p "$package"
 
           cmake -S . -B build/nilrt-x64 -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$NILRT_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib \
-            -DCSM_ARGUMENTS_MASSDATA_DIR="$massdata_prefix"
+            -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
           cmake --build build/nilrt-x64 --parallel
           cmake --install build/nilrt-x64 --prefix "$arguments_prefix"
 
           massdata="$package/libcsm_massdata.nilrt-x64.so.1"
           arguments="$package/libcsm_arguments.nilrt-x64.so"
-          install -m 0644 "$massdata_prefix/linux64/libcsm_massdata.x64.so.1" "$massdata"
+          install -m 0644 "$arguments_prefix/lib/libcsm_massdata.x64.so.1" "$massdata"
           install -m 0644 "$arguments_prefix/lib/libcsm_arguments.x64.so.0" "$arguments"
 
           bash scripts/check_linux_runtime_deps.sh "$massdata" "$arguments"
@@ -226,7 +213,7 @@ jobs:
           patchelf --set-soname "${arguments##*/}" \
             --replace-needed libcsm_massdata.x64.so.1 "${massdata##*/}" "$arguments"
 
-      - uses: NEVSTOP-LAB/build-nilrt/verify@872648b71d54f5dceaf55ebf6823e8c8ad4286d9 # v2.1.0
+      - uses: NEVSTOP-LAB/build-nilrt/verify@v2
         with:
           libraries: |
             ${{ runner.temp }}/nilrt-package/libcsm_arguments.nilrt-x64.so

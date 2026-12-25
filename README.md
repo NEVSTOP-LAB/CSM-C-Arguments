@@ -376,15 +376,16 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
   编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
   `scripts/check_linux_runtime_deps.sh <库>` 限制 `NEEDED` 为上表依赖。
-- NILRT 产物由 [`build-nilrt`](https://github.com/NEVSTOP-LAB/build-nilrt) 提供的工具链交叉编译，
-  两个共享库均放在 `lib/` 根目录，部署时保持原文件名并放在同一目录。
+- NILRT 使用 [`build-nilrt`](https://github.com/NEVSTOP-LAB/build-nilrt) 的工具链交叉编译
+  `csm_arguments`，与随仓分发的 Linux x64 MassData 一起打包。两个共享库均放在 `lib/`
+  根目录，部署时保持原文件名并放在同一目录。
 - Windows 产物用 w64devkit MinGW 构建并静态链接 libgcc，PE 子系统/OS 版本固定为 6.00；
   `scripts/check_windows_runtime_deps.ps1 -Path <dll...>` 检查导入表与 PE 版本。
 - 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 > [!NOTE]
 > 运行时需同时部署匹配平台与架构的 MassData 库和 `csm_arguments` 库。
-> Linux 和 Windows 使用随仓分发的预编译 MassData，NILRT 则随包提供交叉编译的版本。
+> 各平台均使用随仓分发的预编译 MassData。
 
 ## 构建与测试
 
