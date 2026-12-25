@@ -1,4 +1,4 @@
-# 在 GitHub-hosted runner 上按 MassData 发布矩阵构建 Linux x64/arm64、Windows x64/x86。
+# 在 GitHub-hosted runner 上构建 Linux x64/arm64、Windows x64/x86、NILRT x64。
 # Linux x64 额外使用 Zig 生成 glibc 2.17 兼容产物；GCC 与 ASan/UBSan 另设验证任务。
 
 name: CI
@@ -175,9 +175,90 @@ jobs:
           path: ${{ matrix.artifacts }}
           if-no-files-found: error
 
+  nilrt-x64:
+    name: NILRT x64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: NEVSTOP-LAB/build-nilrt/setup@v2
+        id: nilrt
+
+      - name: 构建并打包 NILRT 动态库
+        shell: bash
+        env:
+          NILRT_TOOLCHAIN: ${{ steps.nilrt.outputs.toolchain-file }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends patchelf
+
+          arguments_prefix="$RUNNER_TEMP/arguments-install"
+          package="$RUNNER_TEMP/nilrt-package"
+          mkdir -p "$package"
+
+          cmake -S . -B build/nilrt-x64 -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$NILRT_TOOLCHAIN" -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=OFF -DCMAKE_INSTALL_LIBDIR=lib
+          cmake --build build/nilrt-x64 --parallel
+          cmake --install build/nilrt-x64 --prefix "$arguments_prefix"
+
+          massdata="$package/libcsm_massdata.nilrt-x64.so.1"
+          arguments="$package/libcsm_arguments.nilrt-x64.so"
+          install -m 0644 "$arguments_prefix/lib/libcsm_massdata.x64.so.1" "$massdata"
+          install -m 0644 "$arguments_prefix/lib/libcsm_arguments.x64.so.0" "$arguments"
+
+          bash scripts/check_linux_runtime_deps.sh "$massdata" "$arguments"
+          patchelf --set-soname "${massdata##*/}" "$massdata"
+          patchelf --set-soname "${arguments##*/}" \
+            --replace-needed libcsm_massdata.x64.so.1 "${massdata##*/}" "$arguments"
+
+      - uses: NEVSTOP-LAB/build-nilrt/verify@v2
+        with:
+          libraries: |
+            ${{ runner.temp }}/nilrt-package/libcsm_arguments.nilrt-x64.so
+            ${{ runner.temp }}/nilrt-package/libcsm_massdata.nilrt-x64.so.1
+
+      - name: 验证 NILRT 产物可在 glibc 2.17 中加载
+        shell: bash
+        run: |
+          set -euo pipefail
+          package="$RUNNER_TEMP/nilrt-package"
+          arguments=libcsm_arguments.nilrt-x64.so
+          massdata=libcsm_massdata.nilrt-x64.so.1
+          for library in "$arguments" "$massdata"; do
+            soname="$(patchelf --print-soname "$package/$library")"
+            if [ "$soname" != "$library" ]; then
+              echo "ERROR: $library 的 SONAME 为 $soname" >&2
+              exit 1
+            fi
+          done
+
+          docker run --rm -i -v "$package:/candidate:ro" \
+            quay.io/pypa/manylinux2014_x86_64 /opt/python/cp311-cp311/bin/python - <<'PYTHON'
+          import ctypes
+          import os
+
+          assert os.confstr("CS_GNU_LIBC_VERSION") == "glibc 2.17"
+          arguments = ctypes.CDLL("/candidate/libcsm_arguments.nilrt-x64.so", mode=os.RTLD_NOW)
+          arguments.csm_arg_convert_massdata_to_argument
+          massdata = ctypes.CDLL(
+              "/candidate/libcsm_massdata.nilrt-x64.so.1",
+              mode=os.RTLD_NOLOAD | os.RTLD_NOW,
+          )
+          massdata.CSM_MassDataGetAbiVersion.restype = ctypes.c_uint32
+          assert massdata.CSM_MassDataGetAbiVersion() == 2
+          PYTHON
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: csm-arguments-nilrt-x64
+          path: ${{ runner.temp }}/nilrt-package/
+          if-no-files-found: error
+
   commit-lib:
     name: 提交 lib 动态库
-    needs: build-test
+    needs: [build-test, nilrt-x64]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:

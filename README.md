@@ -370,18 +370,22 @@ CI 构建并提交到 `lib/` 的共享库按较低的系统基线构建，并在
 | 平台 | 产物 | 最低环境 | 运行时加载依赖 |
 | --- | --- | --- | --- |
 | Linux x64 | `libcsm_arguments.x64.so` | glibc 2.17 及以上（RHEL 7+、Debian 8+、Ubuntu 13.10+，含 Ubuntu 22.04、Debian 12、RHEL 8/9、Alibaba Cloud Linux 3） | `libcsm_massdata.x64.so.1` 及系统库 `libc.so.6`、`libm.so.6`、`libpthread.so.0`、`ld-linux-x86-64.so.2` |
+| NILRT x64 | `libcsm_arguments.nilrt-x64.so` | NI Linux Real-Time 2017 x64 SDK ABI | 同目录的 `libcsm_massdata.nilrt-x64.so.1` 及目标系统库 |
 | Windows x64 / x86 | `libcsm_arguments.x64.dll` / `libcsm_arguments.x86.dll`（MinGW 产物；MSVC 构建为 `csm_arguments.*.dll`） | Windows Vista 及以上（PE 子系统与 OS 版本 6.00） | 对应架构的 `csm_massdata.*.dll`、系统库 `KERNEL32.dll` 和 `msvcrt.dll` |
 
 - Linux 产物由 `scripts/zig-cc.sh` 驱动 Zig 自带 clang，以 `x86_64-linux-gnu.2.17` 为目标
   编译；`scripts/check_linux_glibc.sh 2.17 <库>` 检查 `GLIBC_*` 符号版本上限，
   `scripts/check_linux_runtime_deps.sh <库>` 限制 `NEEDED` 为上表依赖。
+- NILRT 使用 [`build-nilrt`](https://github.com/NEVSTOP-LAB/build-nilrt) 的工具链交叉编译
+  `csm_arguments`，与随仓分发的 Linux x64 MassData 一起打包。两个共享库均放在 `lib/`
+  根目录，部署时保持原文件名并放在同一目录。
 - Windows 产物用 w64devkit MinGW 构建并静态链接 libgcc，PE 子系统/OS 版本固定为 6.00；
   `scripts/check_windows_runtime_deps.ps1 -Path <dll...>` 检查导入表与 PE 版本。
 - 复现命令、构建环境与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
 > [!NOTE]
-> 本仓库包含上游 MassData 预编译库。运行时需同时部署匹配架构的 MassData 库与
-> `csm_arguments` 库；构建和安装时会复制对应依赖，CI 也将其包含在产物中。
+> 运行时需同时部署匹配平台与架构的 MassData 库和 `csm_arguments` 库。
+> 各平台均使用随仓分发的预编译 MassData。
 
 ## 构建与测试
 
@@ -396,7 +400,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 构建产物位于 `build/bin`（动态库与测试可执行文件）和 `build/lib`（Windows 导入库）；
 可分发的 `csm_arguments` 动态库、导入库及匹配的 MassData 运行库会复制到仓库根目录
-`lib/`。`lib/` 中跟踪 CI 提交到 `main` 的四平台产物，本地构建会覆盖同名文件。
+`lib/`。`lib/` 中跟踪 CI 提交到 `main` 的五组产物，本地构建会覆盖同名文件。
 测试默认随 `BUILD_TESTING` 开启，可用 `-DBUILD_TESTING=OFF` 关闭。
 各平台与 CI 矩阵见 [`docs/development.md`](docs/development.md)。
 
@@ -417,7 +421,7 @@ ctest --test-dir build -C Release --output-on-failure
 | `include/csm_arguments/api_string.h` | CSM API String 编解码入口 |
 | `src/` | 实现文件，`src/internal.h` 为内部契约 |
 | `src/third_party/csm_massdata/` | MassData 头文件、各平台预编译库与许可 |
-| `lib/` | 四平台可分发动态库，由 `main` 的 CI 提交 |
+| `lib/` | Linux、Windows、NILRT 可分发动态库，由 `main` 的 CI 提交 |
 | `tests/` | C 单元测试、边界测试、LabVIEW 实测样本（`tests/samples/`）与测试构造器 |
 | `tools/` | MassData 二进制更新脚本 |
 | `scripts/` | 兼容性构建与产物检查脚本（Zig glibc 2.17、glibc/PE 基线、运行时依赖） |
