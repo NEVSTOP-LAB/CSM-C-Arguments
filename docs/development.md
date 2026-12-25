@@ -136,7 +136,8 @@ CI 定义在 `.github/workflows/ci.yml`，由 GitHub-hosted runner 运行，设�
 | `build-test` / `linux-arm64` | `ubuntu-24.04-arm` | `quay.io/pypa/manylinux2014_aarch64` 容器内 Unix Makefiles，`Release`，构建目录 `build/linux-arm64` | 全部 CTest；检查两个共享库的 glibc 符号上限与 `NEEDED` 白名单；上传 `lib/` 中的 `libcsm_arguments.arm64.so`、`libcsm_massdata.arm64.so.1` 为 `csm-arguments-linux-arm64` |
 | `build-test` / `windows-x64` | `windows-2022` | w64devkit MinGW-w64 x86_64（自带 gcc、CMake、Ninja），`Release`，构建时 `SOURCE_DATE_EPOCH=0`，构建目录 `build/windows-x64` | 全部 CTest；检查 DLL 的导入表与 PE 基线；上传 `lib/` 中的 `libcsm_arguments.x64.dll`、`libcsm_arguments.x64.dll.a`、`csm_massdata.x64.dll` 为 `csm-arguments-windows-x64` |
 | `build-test` / `windows-x86` | `windows-2022` | 同一 w64devkit 的 `i686-w64-mingw32-gcc`，`Release`，构建时 `SOURCE_DATE_EPOCH=0`，构建目录 `build/windows-x86` | 全部 CTest；同样的运行时依赖与 PE 检查；上传 `lib/` 中的 `libcsm_arguments.x86.dll`、`libcsm_arguments.x86.dll.a`、`csm_massdata.x86.dll` 为 `csm-arguments-windows-x86` |
-| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 的 push 或手动触发且 `build-test` 通过后运行，其他分支与 PR 运行跳过 | 下载四个 `csm-arguments-*` artifact，有同名文件时失败，否则把全部文件以 `chore: 更新 lib 动态库` 提交到 `main` 的 `lib/` |
+| `nilrt-x64` | `ubuntu-24.04` | `build-nilrt` 的 NI Linux Real-Time 2017 x64 工具链，Ninja，`Release`；用同一 sysroot 交叉编译固定提交的 MassData 和当前 C-Arguments | 检查 ELF、ABI 和运行时依赖，在 glibc 2.17 容器中加载；上传两个库为 `csm-arguments-nilrt-x64` |
+| `commit-lib` | `ubuntu-24.04` | 无构建；`main` 的 push 或手动触发且 `build-test`、`nilrt-x64` 通过后运行，其他分支与 PR 运行跳过 | 下载五个 `csm-arguments-*` artifact，有同名文件时失败，否则把全部文件以 `chore: 更新 lib 动态库` 提交到 `main` 的 `lib/` 根目录 |
 | `linux-x64-gcc` | `ubuntu-24.04` | 主机 GCC / Unix Makefiles，`Release`，`BUILD_TESTING=ON`，构建目录 `build/linux-x64-gcc` | 全部 CTest（验证标准 GCC 工具链，不上传产物） |
 | `linux-x64-asan-ubsan` | `ubuntu-24.04` | GCC / Unix Makefiles，`Debug`，`CMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"`，可执行文件与共享库链接同一组 sanitizer，构建目录 `build/linux-x64-asan` | `ASAN_OPTIONS=detect_leaks=1:halt_on_error=1`、`UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` 下运行全部 CTest |
 
@@ -195,6 +196,16 @@ bash scripts/check_linux_runtime_deps.sh build/linux-x64/bin/libcsm_arguments.x6
 > manylinux2014 容器内构建，二者都以符号版本检查保证与 manylinux2014（glibc 2.17）等效的
 > 基线。Windows 产物由 MinGW 构建，`msvcrt.dll` 是 Windows 自带系统库；若需要只导入
 > `KERNEL32.dll`，可用 MSVC 静态 CRT（`/MT`）本地构建，同样通过运行时依赖检查。
+
+### NILRT x64 产物
+
+- `lib/libcsm_arguments.nilrt-x64.so`
+- `lib/libcsm_massdata.nilrt-x64.so.1`
+
+两者为实际共享库文件，部署时保持原文件名并放在同一目录。打包后两个库的 `SONAME`
+与文件名一致；Arguments 的 `NEEDED` 指向 NILRT 版 MassData，`$ORIGIN` 用于在同目录查找该依赖。
+SDK 和构建中间文件不上传，也不提交。容器只验证 glibc 2.17 上的加载和 MassData ABI，
+不替代 NILRT 真机验证。
 
 ## LabVIEW 实测样本
 
